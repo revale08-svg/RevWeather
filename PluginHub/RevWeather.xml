@@ -9,7 +9,7 @@
   <SourceDirectories>
     <Directory>ClientPlugin/src</Directory>
   </SourceDirectories>
-  <AssetFolder>ClientPlugin</AssetFolder>
+  <Asset Name="AssetFolder" Path="ClientPlugin/" />
   <NuGetReferences>
     <PackageReference Include="Lib.Harmony" Version="2.4.2" />
   </NuGetReferences>
@@ -21,6 +21,6 @@ Rev Weather v0.5.28 — Unified weather overhaul for Space Engineers 1 (Pulsar c
 Adds density-adaptive light-storm sky fog and smooth AUTO fog fade, crisp multi-octave volumetric clouds, daytime clear-sky aerial perspective, pre-lighting rain/snow/dust/ash surface coatings, spherical volumetric clouds &amp; HDR sun/godrays, pole-locked Aurora Borealis, shelter-aware fog, two-tier GPU precipitation, forked HDR lightning, 3D glass &amp; helmet visor raindrops, speed-of-sound thunder, transonic vapor cones &amp; sonic booms, shadowed volumetric ship spotlights, and synoptic weather scheduling with Aerodynamic Physics wind integration.
 
 Composes seamlessly with Rev RenderBus, Rev RenderEngine, Rev EngineCore, Rev Acoustics, and Tidewright. Aurora pass adapted from Viktor Ferenczi's se-aurora (MIT License; auto-yields if standalone se-aurora is installed). Chat: /rw help.</Description>
-  <Runtimes>NETFramework</Runtimes>
+  <Runtimes>CLR;NETFramework</Runtimes>
   <Platforms>Windows;Linux;Proton</Platforms>
 </PluginData>
