@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<PluginManifest xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <Name>Rev Weather</Name>
+  <Guid>b3d68e77-f411-4cd7-b4fb-4c30414881a9</Guid>
+  <Version>v0.5.28</Version>
+</PluginManifest>

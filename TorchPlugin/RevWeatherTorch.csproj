@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <DedicatedBin Condition="'$(DedicatedBin)' == '' and '$(TorchDir)' != ''">$(TorchDir)\DedicatedServer64</DedicatedBin>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <AssemblyName>RevWeatherTorch</AssemblyName>
+    <RootNamespace>Revale.Weather.Torch</RootNamespace>
+    <AssemblyTitle>Rev Weather (Torch Server)</AssemblyTitle>
+    <Description>Headless Torch dedicated-server plugin for Rev Weather synoptic scheduling, long-term forecasts, vanilla random-weather suppression, and Aerodynamic Physics wind bridge.</Description>
+    <OutputType>Library</OutputType>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Deterministic>true</Deterministic>
+    <DebugType>none</DebugType>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="src\**\*.cs" />
+    <None Include="manifest.xml">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ClientPlugin\RevWeather.csproj">
+      <Private>true</Private>
+    </ProjectReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Torch"><HintPath>$(TorchDir)\Torch.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Torch.API"><HintPath>$(TorchDir)\Torch.API.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="NLog"><HintPath>$(TorchDir)\NLog.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="0Harmony"><HintPath>$(HarmonyPath)</HintPath><Private>false</Private></Reference>
+    <Reference Include="Sandbox.Common"><HintPath>$(DedicatedBin)\Sandbox.Common.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Sandbox.Game"><HintPath>$(DedicatedBin)\Sandbox.Game.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="VRage"><HintPath>$(DedicatedBin)\VRage.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="VRage.Game"><HintPath>$(DedicatedBin)\VRage.Game.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="VRage.Library"><HintPath>$(DedicatedBin)\VRage.Library.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="VRage.Math"><HintPath>$(DedicatedBin)\VRage.Math.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+
+</Project>

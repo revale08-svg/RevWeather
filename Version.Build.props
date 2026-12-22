@@ -1,0 +1,9 @@
+<Project>
+  <PropertyGroup>
+    <Version>0.5.28</Version>
+    <Authors>Revale</Authors>
+    <Company>Revale</Company>
+    <Product>Rev Weather</Product>
+    <Copyright>Copyright (c) 2026 Revale</Copyright>
+  </PropertyGroup>
+</Project>
