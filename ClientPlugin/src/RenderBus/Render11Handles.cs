@@ -355,6 +355,29 @@ namespace RevRenderBus
 
             return h;
         }
+        /// <summary>
+        /// Harmony-free overload for thin client-attach layer in RevaleWeather (uses assembly scan for type lookup).
+        /// </summary>
+        public static Render11Handles Resolve()
+        {
+            return Resolve(FindType);
+        }
+
+        private static Type FindType(string fullName)
+        {
+            if (string.IsNullOrEmpty(fullName)) return null;
+            Type t = Type.GetType(fullName);
+            if (t != null) return t;
+            var assemblies = AppDomain.CurrentDomain.GetAssemblies();
+            for (int i = 0; i < assemblies.Length; i++)
+            {
+                var asm = assemblies[i];
+                if (asm.IsDynamic) continue;
+                t = asm.GetType(fullName, false, false);
+                if (t != null) return t;
+            }
+            return null;
+        }
 
         // ------------------------------------------------------------------ runtime helpers
 

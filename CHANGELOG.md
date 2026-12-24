@@ -2,12 +2,12 @@
 
 - **Type:** Pulsar Client Plugin + Torch Server Plugin
 - **Target:** Space Engineers 1.211 (Warfare 3)
-- **Current Version:** `v0.5.28`
-- **Slot / Bus Contract:** Embedded `RenderBus` facade (defers to standalone Rev RenderBus when present). Stage-scoped `PS b8..b11`, `PS t65..t98`, `PS s9..s11`. Publishes `Rev.Weather.Fronts.v1` and consumes `Rev.EngineCore.Enclosure.v1` (legacy `Revale.DiscoverseBus.Enclosure.v1` fallback). Aurora adapted from Viktor Ferenczi's MIT `se-aurora`; yields if that plugin is already loaded.
+- **Current Version:** `v0.5.29`
+- **Slot / Bus Contract:** Thin Harmony-free `RenderBus` client facade (`<DependencyIds>revale08-svg/RevRenderBus</DependencyIds>`). Stage-scoped `PS b8..b11`, `PS t65..t98`, `PS s9..s11`. Publishes `Rev.Weather.Fronts.v1`; consumes `Rev.EngineCore.Enclosure.v1` (legacy fallback), `Tidewright/OceanShoreState`, and `Tidewright/WaterSurfaceMap` (legacy `RevaleTidewright/*` fallback). Aurora adapted from Viktor Ferenczi's MIT `se-aurora`; yields via type probe (`ClientPlugin.Aurora.AuroraRenderer`) if loaded.
 
 ---
 
-## Complete Feature Inventory (as of v0.5.28)
+## Complete Feature Inventory (as of v0.5.29)
 
 `EnableGpuSafetyCutoff=false` is the locked default on every config copy. Safety cutoffs stay manual opt-in. `WeatherSharedCB` is `256 B` and `WeatherDynamicCB` is `928 B`.
 
@@ -41,6 +41,22 @@
 ## Version History
 
 All notable features, improvements, and bug fixes for this plugin are recorded here in reverse-chronological order.
+
+## [0.5.29] — 2026-12-24
+
+### Changed
+- **`EnableRealisticTemperature` now defaults to `false` (`WeatherConfig.cs`):** Prevents undisclosed survival temperature drops (which could freeze outdoor vanilla farm plots and increase suit drain); documented explicitly as an optional opt-in gameplay feature.
+- **Thin `RevRenderBus` dependency (`<DependencyIds>revale08-svg/RevRenderBus</DependencyIds>`):** Removed the 11 duplicated `RenderBus` host/Harmony files and retained only the Harmony-free client facade (`RenderBus.cs`, `RenderBusTypes.cs`, `Render11Handles.cs`).
+- **Attribution & Manifests:** Restored verbatim upstream `Copyright (c) 2026` in `THIRD-PARTY-NOTICES.md`, added MIT attribution header to `SkyCloudOcta.hlsl`, documented clean-room procedural synthesis origin of `SonicBoom_*.wav`, removed redundant `Lib.Harmony` NuGet reference (Harmony 3 safe), set `<Runtimes>CLR</Runtimes>`, and deleted duplicate root `RevWeather.xml`.
+
+### Fixed
+- **Multiplayer vanilla spotlight radius sync (`LightOpticsHooks.cs`):** On MP clients, replaces the vanilla Radius slider with the extended Distance slider only after the server confirms `MsgServerLimits` (`_hasServerOverride`), preserving vanilla server replication and persistence on vanilla servers.
+- **Standalone `se-aurora` hub detection (`Plugin.cs`):** Replaced assembly-name matching (which missed Pulsar's `<FriendlyName>-<hash>_<random>` assembly names) with `asm.GetType("ClientPlugin.Aurora.AuroraRenderer", false) != null`.
+- **Respect `-appdata` (`MyFileSystem.UserDataPath`):** Moved `RevWeather` config, log, schedule, and caches from hardcoded `%AppData%` to `Path.Combine(MyFileSystem.UserDataPath, "RevWeather")`.
+- **Multiplayer storm fog fairness (`Plugin.cs`, `ChatCommands.cs`):** Disabled manual weather preview overrides for non-admin multiplayer clients and stopped suppressing vanilla storm fog when `FogDensityScale < 0.05f`.
+- **Per-world `ForecastSchedule.xml` isolation (`ForecastSchedule.cs`, `SynopticWeatherScheduler.cs`):** Tagged scheduled events with a deterministic `WorldId` so switching worlds never fires or prunes another world's `sim+` schedule.
+- **Aerodynamic Physics (`571920453`) MP wind gate (`SynopticWeatherScheduler.cs`):** MP clients only install the wind override when the server confirms `RevWeather` presence, avoiding client/server wind divergence.
+- **Tidewright shared bus keys (`OceanShoreState.cs`, `WaterSurfaceMapContract.cs`):** Aligned primary keys to `"Tidewright/OceanShoreState"` and `"Tidewright/WaterSurfaceMap"` (with legacy `"RevaleTidewright/*"` fallback).
 
 ## [0.5.28] — 2026-12-21
 

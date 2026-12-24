@@ -1391,16 +1391,19 @@ namespace Revale.Weather
 
             Func<TBlock, bool> isReflectorVisible = delegate(TBlock b)
             {
-                return IsOpticsEnabled() && (isSearchlightType || IsReflectorTerminalBlock(b));
+                return (Sync.IsServer || _hasServerOverride) && IsOpticsEnabled() && (isSearchlightType || IsReflectorTerminalBlock(b));
             };
 
             Func<TBlock, bool> isAnyLightOpticsVisible = delegate(TBlock b)
             {
-                return IsOpticsEnabled();
+                return (Sync.IsServer || _hasServerOverride) && IsOpticsEnabled();
             };
 
-            // Hide vanilla "Radius" slider on reflectors when EnableLightOptics is active
-            // (keeps "Radius" visible on interior lights AND preserves PB "Radius" property + SetRadius action 100%).
+            // Spotlight Radius sync on vanilla MP servers (Viktor's PR #530 finding): On multiplayer clients
+            // (`MultiplayerActive && !IsServer`), ONLY hide the vanilla Radius slider and show the extended
+            // Distance slider / `SetLocalValue` / channel `48721` path when `_hasServerOverride == true`
+            // (i.e. server sent `MsgServerLimits`). When connected to a vanilla server without the Torch
+            // companion, leave the vanilla Radius control active so vanilla replication & saving work normally!
             if (radiusControl != null)
             {
                 Func<TBlock, bool> origVisible = radiusControl.Visible;
@@ -1408,20 +1411,19 @@ namespace Revale.Weather
                 {
                     if (origVisible != null && !origVisible(b))
                         return false;
-                    if (IsOpticsEnabled() && (isSearchlightType || IsReflectorTerminalBlock(b)))
+                    if ((Sync.IsServer || _hasServerOverride) && IsOpticsEnabled() && (isSearchlightType || IsReflectorTerminalBlock(b)))
                         return false;
                     return true;
                 };
             }
-
-            // Unlock vanilla "Falloff" slider on reflectors & searchlights when EnableLightOptics is active
+            // Unlock vanilla "Falloff" slider on reflectors & searchlights when mod UI is active
             // (shields MySearchlight against RyuJIT inlining of its non-virtual 2-byte SupportsFalloff => false).
             if (falloffControl != null)
             {
                 Func<TBlock, bool> origFalloffVisible = falloffControl.Visible;
                 falloffControl.Visible = delegate(TBlock b)
                 {
-                    if (IsOpticsEnabled() && (isSearchlightType || IsReflectorTerminalBlock(b)))
+                    if ((Sync.IsServer || _hasServerOverride) && IsOpticsEnabled() && (isSearchlightType || IsReflectorTerminalBlock(b)))
                         return true;
                     return origFalloffVisible == null || origFalloffVisible(b);
                 };
@@ -1474,9 +1476,9 @@ namespace Revale.Weather
                 LightOpticsSettings clamped = ClampSettingsForBlock(b, s);
                 clamped.HasCustomOptics = true;
 
-                // Let LightOpticsSync.NotifyLocalEdit own single-channel MP sync (and authoritative server/SP
-                // LightRadiusSync update via ApplyExternalOpticsToBlock); only fall back to direct
-                // LightRadiusSync.Value write when LightOpticsSync is not attached.
+                // Let LightOpticsSync.NotifyLocalEdit own single-channel MP sync (channel 48721 path) when attached.
+                // The extended Distance slider + SetLocalValue fallback only when _hasServerOverride == true on MP clients
+                // (vanilla server without Torch companion uses native Radius control & replication instead).
                 if (!LightOpticsSync.IsAttached)
                 {
                     IMyLightingLogicSync sync = b as IMyLightingLogicSync;
@@ -1494,8 +1496,6 @@ namespace Revale.Weather
                         _internalSyncDepth--;
                     }
                 }
-
-                LightOpticsSync.NotifyLocalEdit(b, clamped);
             };
             distanceSlider.Writer = delegate(TBlock b, StringBuilder result)
             {
@@ -2171,7 +2171,7 @@ namespace Revale.Weather
 
             if (Sync.IsServer)
                 syncProp.Value = value;
-            else
+            else if (_hasServerOverride)  // SetLocalValue / 48721 path only for modded-server MP clients
                 syncProp.SetLocalValue(value);
         }
 

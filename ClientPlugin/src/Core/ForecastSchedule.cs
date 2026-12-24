@@ -30,6 +30,7 @@ namespace Revale.Weather
         public const double MaxAllowedStartSimSec = 1e10;
 
         public int Id;
+        public string WorldId = string.Empty;
         public string PlanetName = string.Empty;
         public string WeatherSubtype = string.Empty;
         public ForecastClockMode ClockMode = ForecastClockMode.Utc;
@@ -91,6 +92,7 @@ namespace Revale.Weather
             return new ScheduledWeatherEvent
             {
                 Id = Id,
+                WorldId = WorldId ?? string.Empty,
                 PlanetName = PlanetName ?? string.Empty,
                 WeatherSubtype = WeatherSubtype ?? string.Empty,
                 ClockMode = ClockMode,
@@ -375,10 +377,11 @@ namespace Revale.Weather
             Load(path, utcNow, simSec, log, out unusedPruned);
         }
 
-        public void Load(string path, DateTime utcNow, double simSec, Action<string> log, out int prunedCount)
+        public void Load(string path, DateTime utcNow, double simSec, Action<string> log, out int prunedCount, string worldId = null)
         {
             DateTime nowU = ScheduledWeatherEvent.EnsureUtc(utcNow);
             bool hasLiveSimSec = CloudField.IsFiniteDouble(simSec) && simSec > 0.0;
+            bool filterWorld = !string.IsNullOrEmpty(worldId);
             var loaded = new List<ScheduledWeatherEvent>();
             int maxId = 0;
             int prunedUtc = 0;
@@ -453,7 +456,10 @@ namespace Revale.Weather
                             prunedCompleted++;
                             continue;
                         }
-                        if (hasLiveSimSec && (simSec - parsed.StartSimSec) >= parsed.DurationSec)
+                        bool belongsToCurrentWorld = !filterWorld
+                            || string.IsNullOrEmpty(parsed.WorldId)
+                            || string.Equals(parsed.WorldId, worldId, StringComparison.OrdinalIgnoreCase);
+                        if (hasLiveSimSec && belongsToCurrentWorld && (simSec - parsed.StartSimSec) >= parsed.DurationSec)
                         {
                             prunedSim++;
                             continue;
@@ -520,6 +526,7 @@ namespace Revale.Weather
                         DateTime utcStart = ScheduledWeatherEvent.EnsureUtc(ev.StartUtc);
                         var el = new XElement("Event",
                             new XElement("Id", ev.Id.ToString(ci)),
+                            new XElement("WorldId", ev.WorldId ?? string.Empty),
                             new XElement("PlanetName", ev.PlanetName ?? string.Empty),
                             new XElement("WeatherSubtype", ev.WeatherSubtype ?? string.Empty),
                             new XElement("ClockMode", ev.ClockMode.ToString()),
@@ -614,10 +621,12 @@ namespace Revale.Weather
             float radiusMeters = 0f,
             bool hasTargetPosition = false,
             Vector3D targetPosition = default(Vector3D),
-            string notes = null)
+            string notes = null,
+            string worldId = null)
         {
             return Add(new ScheduledWeatherEvent
             {
+                WorldId = worldId ?? string.Empty,
                 PlanetName = planetName,
                 WeatherSubtype = weatherSubtype,
                 ClockMode = clockMode,
@@ -717,14 +726,40 @@ namespace Revale.Weather
             }
         }
 
-        public int PruneExpired(DateTime utcNow, double simSec)
+        public List<ScheduledWeatherEvent> GetSnapshotForWorld(string worldId)
+        {
+            var all = GetSnapshot();
+            if (string.IsNullOrEmpty(worldId))
+                return all;
+            var filtered = new List<ScheduledWeatherEvent>(all.Count);
+            for (int i = 0; i < all.Count; i++)
+            {
+                var ev = all[i];
+                if (ev != null && (string.IsNullOrEmpty(ev.WorldId)
+                    || string.Equals(ev.WorldId, worldId, StringComparison.OrdinalIgnoreCase)))
+                {
+                    filtered.Add(ev);
+                }
+            }
+            return filtered;
+        }
+
+        public int PruneExpired(DateTime utcNow, double simSec, string worldId = null)
         {
             int removed = 0;
+            bool filterWorld = !string.IsNullOrEmpty(worldId);
             lock (_lock)
             {
                 for (int i = _events.Count - 1; i >= 0; i--)
                 {
-                    if (_events[i].IsExpired(utcNow, simSec))
+                    var ev = _events[i];
+                    if (ev.ClockMode == ForecastClockMode.SimTime && filterWorld
+                        && !string.IsNullOrEmpty(ev.WorldId)
+                        && !string.Equals(ev.WorldId, worldId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    if (ev.IsExpired(utcNow, simSec))
                     {
                         _events.RemoveAt(i);
                         removed++;
@@ -897,6 +932,7 @@ namespace Revale.Weather
             ev = new ScheduledWeatherEvent
             {
                 Id = id,
+                WorldId = GetTrimmedElement(el, "WorldId"),
                 PlanetName = planet,
                 WeatherSubtype = weather,
                 ClockMode = clockMode,

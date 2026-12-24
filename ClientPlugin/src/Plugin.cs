@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.CompilerServices;
@@ -8,7 +8,9 @@ using Sandbox;
 using Sandbox.Game.Multiplayer;
 using Sandbox.Game.World;
 using Sandbox.ModAPI;
+using VRage.FileSystem;
 using VRage.Game;
+using VRage.Game.ModAPI;
 using VRage.Plugins;
 using VRage.Utils;
 using VRageMath;
@@ -26,7 +28,7 @@ namespace Revale.Weather
     /// </summary>
     public sealed class Plugin : IPlugin
     {
-        public const string PluginVersion = "0.5.28";
+        public const string PluginVersion = "0.5.29";
         const string HarmonyId = "rev.revaleweather.suppression";
         const double LogPeriodicIntervalSec = 30.0;
 
@@ -99,13 +101,12 @@ namespace Revale.Weather
                 {
                     var asm = assemblies[i];
                     if (asm == null || ReferenceEquals(asm, selfAsm)) continue;
-                    string name = asm.GetName().Name;
-                    if (string.IsNullOrEmpty(name)) continue;
-                    if (string.Equals(name, "Aurora", StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(name, "SeAurora", StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(name, "se-aurora", StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(name, "AuroraBorealis", StringComparison.OrdinalIgnoreCase))
-                        return true;
+                    try
+                    {
+                        if (asm.GetType("ClientPlugin.Aurora.AuroraRenderer", false) != null)
+                            return true;
+                    }
+                    catch { }
                 }
             }
             catch { }
@@ -114,10 +115,19 @@ namespace Revale.Weather
 
         public void Init(object gameInstance)
         {
-            string appDataRoot = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            string appDataDir = Path.Combine(appDataRoot, "SpaceEngineers", "RevWeather");
+            string userDataRoot = null;
+            try
+            {
+                if (!string.IsNullOrEmpty(MyFileSystem.UserDataPath))
+                    userDataRoot = MyFileSystem.UserDataPath;
+            }
+            catch { }
+            if (string.IsNullOrEmpty(userDataRoot))
+                userDataRoot = AppDomain.CurrentDomain.BaseDirectory;
+
+            string appDataDir = Path.Combine(userDataRoot, "RevWeather");
             _storageDir = appDataDir;
-            _legacyConfigPath = Path.Combine(appDataRoot, "SpaceEngineers", "RevaleWeather", "RevaleWeather.cfg");
+            _legacyConfigPath = Path.Combine(userDataRoot, "RevaleWeather", "RevaleWeather.cfg");
 
             try
             {
@@ -156,6 +166,7 @@ namespace Revale.Weather
             Log("Init v" + PluginVersion + " (assetRoot=" + assetRoot + ", quality=" + _config.Quality + ", gpuCutoff=" + (_config.EnableGpuSafetyCutoff ? "ON" : "OFF") + ")");
 
             _scheduler = new SynopticWeatherScheduler(_config, appDataDir, Log);
+            _scheduler.IsServerConfirmed = () => LightOpticsHooks.HasServerLimitsOverride;
             InitClientSubsystems(assetRoot);
 
             _lastTickSec = _clock.Elapsed.TotalSeconds;
@@ -179,6 +190,7 @@ namespace Revale.Weather
             }
 
             _scheduler = new SynopticWeatherScheduler(_config, storageDir, Log);
+            _scheduler.IsServerConfirmed = () => LightOpticsHooks.HasServerLimitsOverride;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -205,7 +217,7 @@ namespace Revale.Weather
             bool busOk = RenderBus.Init(SharedGpuResources.Owner, Log);
             if (!busOk)
             {
-                Log("RevRenderBus failed to initialize — GPU passes will remain inactive and vanilla weather stays active.");
+                Log("RevRenderBus failed to initialize â€” GPU passes will remain inactive and vanilla weather stays active.");
             }
 
             _shared = new SharedGpuResources(assetRoot, Log, Path.Combine(_storageDir, "ShaderCache"));
@@ -852,7 +864,9 @@ namespace Revale.Weather
             if (dst == null || dst.Length < OceanShoreState.MetaLength || !RenderBus.SupportsSharedResources)
                 return false;
             long gen = RenderBus.CurrentFrameGen;
-            object[] bag = RenderBus.TryAcquireSharedResource(OceanShoreState.BusKey, gen > 0L ? gen - 1L : 0L);
+            long minGen = gen > 0L ? gen - 1L : 0L;
+            object[] bag = RenderBus.TryAcquireSharedResource(OceanShoreState.BusKey, minGen)
+                ?? RenderBus.TryAcquireSharedResource("RevaleTidewright/OceanShoreState", minGen);
             if (bag == null)
                 return false;
             float[] src = bag[SharedResourceBag.IdxMetadata] as float[];
@@ -918,7 +932,9 @@ namespace Revale.Weather
             // ApplyCurrentWeatherPostfix yields atomically whenever IMyWeatherEffects.Fog*Override is active
             // (Tidewright/Hydro underwater optical fog & DryRoom.Glass), avoiding waterline double-fog pop
             // and keeping vanilla storm fog out of submerged dry submarine hulls.
-            VanillaWeatherSuppression.SuppressFog = installed && busAfterTransActive && _config.EnableFog && fogHealthy && !combinedTripped && activeWeatherFogAtCam;
+            // Never suppress vanilla storm fog when FogDensityScale is near zero (preserves MP visibility parity).
+            bool fogScaleVisible = _config.FogDensityScale >= 0.05f;
+            VanillaWeatherSuppression.SuppressFog = installed && busAfterTransActive && _config.EnableFog && fogHealthy && !combinedTripped && activeWeatherFogAtCam && fogScaleVisible;
             AeroWindBridge.SetSuppressPlasmaVisuals(
                 busAfterTransActive && _config.EnableReentryPlasma && _aeroPass != null && _aeroPass.IsHealthy && !_isDedicated,
                 _isDedicated);
@@ -963,7 +979,7 @@ namespace Revale.Weather
                 && imprintHooksReady
                 && coatingHealthy
                 && (_config.EnableImprints || _config.EnableBattleWear || _config.EnableKickDust);
-            // v0.5.2: NEVER suppress vanilla footprints/tire tracks — enhance native MyScreenDecals instead!
+            // v0.5.2: NEVER suppress vanilla footprints/tire tracks â€” enhance native MyScreenDecals instead!
             ImprintSuppressionHooks.SuppressVanillaTrails = false;
             ImprintSuppressionHooks.EnhanceVanillaTrails = ImprintSuppressionHooks.IsInstalled
                 && ImprintSuppressionHooks.ScreenDecalsHooked
@@ -973,7 +989,7 @@ namespace Revale.Weather
                     busBeforeLightingActive,
                     _config.EnableImprints,
                     // v0.5.5: native stencil trail/footprint enhancement (MyScreenDecals) does NOT
-                    // require GridWearPass (scorch/battlewear) to be healthy — decouple them!
+                    // require GridWearPass (scorch/battlewear) to be healthy â€” decouple them!
                     imprintsHealthy: ImprintSuppressionHooks.ScreenDecalsHooked,
                     combinedTripped: combinedTripped);
             ImprintSuppressionHooks.SuppressVanillaKickDust = imprintHooksReady && coatingHealthy && ImprintSuppressionHooks.ShouldSuppressVanillaKickDust(
@@ -1083,6 +1099,24 @@ namespace Revale.Weather
             _chatHooked = true;
         }
 
+        static bool IsNonAdminMultiplayerClient()
+        {
+            try
+            {
+                if (MyAPIGateway.Multiplayer == null || !MyAPIGateway.Multiplayer.MultiplayerActive)
+                    return false;
+                if (Sync.IsServer)
+                    return false;
+                if (MyAPIGateway.Session != null && MyAPIGateway.Session.PromoteLevel >= MyPromoteLevel.Admin)
+                    return false;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         void DetachChat()
         {
             if (!_chatHooked)
@@ -1101,6 +1135,7 @@ namespace Revale.Weather
         void OnChatMessage(string messageText, ref bool sendToOthers)
         {
             ChatStatusInfo status = BuildStatusInfo();
+            status.DisallowManualWeatherPreview = IsNonAdminMultiplayerClient();
             bool prevLightOptics = _config.EnableLightOptics;
             string reply;
             bool configChanged;

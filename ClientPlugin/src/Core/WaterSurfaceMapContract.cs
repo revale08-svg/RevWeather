@@ -19,13 +19,13 @@ namespace Revale.Weather
     }
 
     /// <summary>
-    /// Pure (server- and test-safe) contract helpers for RevaleTidewright's shared
-    /// 2-cascade planet-center-relative WaterSurfaceMap ("RevaleTidewright/WaterSurfaceMap",
+    /// Pure (server- and test-safe) contract helpers for Tidewright's shared
+    /// 2-cascade planet-center-relative WaterSurfaceMap ("Tidewright/WaterSurfaceMap" primary,
+    /// falls back to "RevaleTidewright/WaterSurfaceMap" for compatibility with older local builds;
     /// 256x128 R32_Float Texture2D atlas: left 128x128 near ±256 m, right 128x128 far ±2048 m).
-    /// </summary>
     public static class WaterSurfaceMapContract
     {
-        public const string BusKey = "RevaleTidewright/WaterSurfaceMap";
+        public const string BusKey = "Tidewright/WaterSurfaceMap";
         public const int AtlasWidth = 256;
         public const int AtlasHeight = 128;
         public const int MetaLength = 24;

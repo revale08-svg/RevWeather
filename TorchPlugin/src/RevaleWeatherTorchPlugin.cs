@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.IO;
 using HarmonyLib;
@@ -19,7 +19,7 @@ namespace Revale.Weather.Torch
     /// </summary>
     public sealed class RevaleWeatherTorchPlugin : TorchPluginBase
     {
-        public const string PluginVersion = "0.5.28";
+        public const string PluginVersion = "0.5.29";
         public const string ServerHarmonyId = "rev.revaleweather.torch.server";
         const double ErrorLogIntervalSec = 30.0;
 
@@ -105,7 +105,7 @@ namespace Revale.Weather.Torch
 
             _lastTickSec = _clock.Elapsed.TotalSeconds;
             Log.Info(
-                "RevaleWeather-Torch v{0} initialized (headless server — visuals/RevRenderBus stay client-side). Storage={1}, Synoptic={2}, AeroBridge={3}, PublicForecast={4}, LightOptics={5}, ServerHooks={6}, LightOpticsHooks={7}",
+                "RevaleWeather-Torch v{0} initialized (headless server â€” visuals/RevRenderBus stay client-side). Storage={1}, Synoptic={2}, AeroBridge={3}, PublicForecast={4}, LightOptics={5}, ServerHooks={6}, LightOpticsHooks={7}",
                 PluginVersion,
                 _storageDir,
                 _config.EnableSynopticScheduler ? "ON" : "OFF",

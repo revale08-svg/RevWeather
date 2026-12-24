@@ -24,7 +24,7 @@
 
   <ItemGroup>
     <Compile Include="src\**\*.cs" />
-    <Content Include="..\RevWeather.xml" Link="RevWeather.xml">
+    <Content Include="..\PluginHub\RevWeather.xml" Link="RevWeather.xml">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="assets\WeatherMacroLUT.bin;assets\WeatherRippleLUT.bin;assets\WeatherCoverLUT.bin;assets\CloudShape128.bin;assets\CloudDetail32.bin">

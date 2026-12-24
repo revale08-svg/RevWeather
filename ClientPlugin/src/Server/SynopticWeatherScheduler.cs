@@ -209,15 +209,59 @@ namespace Revale.Weather
             _sessionLoaded = true;
 
             double simSec = ResolveCurrentSimSec();
+            string worldId = ResolveCurrentWorldId();
             int prunedOnLoad;
-            _scheduleStore.Load(_schedulePath, DateTime.UtcNow, simSec, _log, out prunedOnLoad);
-            int prunedAfter = _scheduleStore.PruneExpired(DateTime.UtcNow, simSec);
+            _scheduleStore.Load(_schedulePath, DateTime.UtcNow, simSec, _log, out prunedOnLoad, worldId);
+            int prunedAfter = _scheduleStore.PruneExpired(DateTime.UtcNow, simSec, worldId);
             if ((prunedOnLoad + prunedAfter) > 0 && !string.IsNullOrEmpty(_schedulePath))
                 _scheduleStore.Save(_schedulePath, _log);
 
-            // 571920453 sets SERVER_ONLY_PHYSICS = false: bridge on BOTH server and client so all physics,
-            // wings, turbines, HUD indicators, clouds, and rain share ONE deterministic SynopticWindField.
-            _aeroBridge.InstallForCurrentSession(_config, _log);
+            // On MP clients without a RevWeather server companion, do NOT override 571920453 Aerodynamic Physics
+            // wind so client and server do not diverge/rubber-band.
+            if (CanInstallAeroWindBridge())
+                _aeroBridge.InstallForCurrentSession(_config, _log);
+        }
+
+        public Func<bool> IsServerConfirmed { get; set; }
+
+        bool CanInstallAeroWindBridge()
+        {
+#if !WEATHER_NO_GAME
+            try
+            {
+                if (Sync.IsServer)
+                    return true;
+                var check = IsServerConfirmed;
+                return check != null && check();
+            }
+            catch { return true; }
+#else
+            return true;
+#endif
+        }
+
+        static string ResolveCurrentWorldId()
+        {
+#if !WEATHER_NO_GAME
+            try
+            {
+                MySession s = MySession.Static;
+                if (s == null) return string.Empty;
+                string key = !string.IsNullOrEmpty(s.CurrentPath) ? s.CurrentPath : (s.Name ?? string.Empty);
+                if (string.IsNullOrEmpty(key)) return string.Empty;
+                uint h = 2166136261u;
+                string norm = key.Trim().ToLowerInvariant();
+                for (int i = 0; i < norm.Length; i++)
+                {
+                    h ^= norm[i];
+                    h *= 16777619u;
+                }
+                return h.ToString("x8", CultureInfo.InvariantCulture);
+            }
+            catch { return string.Empty; }
+#else
+            return string.Empty;
+#endif
         }
 
         public void OnSessionUnloading()
@@ -236,7 +280,8 @@ namespace Revale.Weather
         public void ReloadSchedule()
         {
             double simSec = ResolveCurrentSimSec();
-            _scheduleStore.Load(_schedulePath, DateTime.UtcNow, simSec, _log);
+            int unused;
+            _scheduleStore.Load(_schedulePath, DateTime.UtcNow, simSec, _log, out unused, ResolveCurrentWorldId());
         }
 
         /// <summary>
@@ -266,7 +311,7 @@ namespace Revale.Weather
             if (_sessionLoaded)
             {
                 _sessionAgeSec += safeDt;
-                if (!_aeroBridge.IsSeDragDetected && !_aeroLateRetryDone && _sessionAgeSec >= 2.0)
+                if (!_aeroBridge.IsSeDragDetected && !_aeroLateRetryDone && _sessionAgeSec >= 2.0 && CanInstallAeroWindBridge())
                 {
                     _aeroLateRetryDone = true;
                     _aeroBridge.InstallForCurrentSession(_config, _log);
@@ -297,11 +342,12 @@ namespace Revale.Weather
             double syncedSimSec = WeatherDriver.ResolveSyncedSimSeconds(session.GameplayFrameCounter, 0.0);
             DateTime utcNow = DateTime.UtcNow;
 
-            int pruned = _scheduleStore.PruneExpired(utcNow, syncedSimSec);
+            string worldId = ResolveCurrentWorldId();
+            int pruned = _scheduleStore.PruneExpired(utcNow, syncedSimSec, worldId);
             if (pruned > 0 && !string.IsNullOrEmpty(_schedulePath))
                 _scheduleStore.Save(_schedulePath, _log);
 
-            List<ScheduledWeatherEvent> scheduled = _scheduleStore.GetSnapshot();
+            List<ScheduledWeatherEvent> scheduled = _scheduleStore.GetSnapshotForWorld(worldId);
             List<SynopticPlanetDescriptor> planets = CapturePlanetDescriptors(session, comp, includePlayerMaterials: true, extraCallerPos: null);
             if (planets.Count == 0)
                 return;
@@ -979,7 +1025,8 @@ namespace Revale.Weather
                 radiusMeters,
                 hasTargetPosition: false,
                 targetPosition: Vector3D.Zero,
-                notes: notes);
+                notes: notes,
+                worldId: ResolveCurrentWorldId());
 
             if (!string.IsNullOrEmpty(_schedulePath))
                 _scheduleStore.Save(_schedulePath, _log);
@@ -1012,7 +1059,7 @@ namespace Revale.Weather
         bool HandleScheduleList(string[] args, out string reply)
         {
             string filter = args.Length >= 2 ? args[1] : null;
-            List<ScheduledWeatherEvent> events = _scheduleStore.GetSnapshot();
+            List<ScheduledWeatherEvent> events = _scheduleStore.GetSnapshotForWorld(ResolveCurrentWorldId());
             DateTime utcNow = DateTime.UtcNow;
             double simSec = ResolveCurrentSimSec();
 

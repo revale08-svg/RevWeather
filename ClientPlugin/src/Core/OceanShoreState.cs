@@ -3,23 +3,24 @@ using System;
 namespace Revale.Weather
 {
     /// <summary>
-    /// Pure (server-safe, no game types) contract helpers for Wave 4E shoreline wetness:
-    /// the consumed "RevaleTidewright/OceanShoreState" row, the published "RevaleWeather/ShoreCoatState" row,
+    /// Pure (server-safe, no game types) contract helpers for Tidewright's shared shoreline wetness:
+    /// the consumed "Tidewright/OceanShoreState" row (primary; falls back to "RevaleTidewright/OceanShoreState"
+    /// for compatibility with older local builds), the published "RevaleWeather/ShoreCoatState" row,
     /// and the packed shore code carried in WeatherSharedCB.ws_planetCtr.w.
     ///
     /// OceanShoreState float[7] meta:
-    ///   [0] planetId bits 0..21, [1] bits 22..43, [2] stillSeaRadiusM (&gt; 100), [3] ampProxyM (0.05..2),
-    ///   [4] seaState01, [5] validFlag (&gt; 0.5), [6] planetId bits 44..63.
+    ///   [0] planetId bits 0..21, [1] bits 22..43, [2] stillSeaRadiusM (> 100), [3] ampProxyM (0.05..2),
+    ///   [4] seaState01, [5] validFlag (> 0.5), [6] planetId bits 44..63.
     /// ShoreCoatState float[2] meta: [0] 1 = shore wetness ran with the stencil tag active this frame, [1] strength.
     ///
     /// Shore code: WeatherSharedCB and WeatherDynamicCB have no spare scalar (LightningLightsCol[1..3].w carry the glass
     /// rain / cockpit / glass-snow channels), and both CB sizes are test-locked. ws_planetCtr.w (HasPlanet) is only ever
-    /// compared against 0.5, so it carries 1 + code (code &lt;= 8191, exact in a float): bit0 = stencil tag active,
+    /// compared against 0.5, so it carries 1 + code (code <= 8191, exact in a float): bit0 = stencil tag active,
     /// bits 1..6 = ampProxy quantised over 0.05..2.0 m, bits 7..12 = seaState quantised over 0..1.
     /// </summary>
     public static class OceanShoreState
     {
-        public const string BusKey = "RevaleTidewright/OceanShoreState";
+        public const string BusKey = "Tidewright/OceanShoreState";
         public const string ShoreCoatKey = "RevaleWeather/ShoreCoatState";
         public const int MetaLength = 7;        // 7-float row: backward-compat producer minimum.
         public const int SwashMetaLength = 9;   // 9-float row: adds [7] swashPhase01, [8] swashOmega (v0.5.24).

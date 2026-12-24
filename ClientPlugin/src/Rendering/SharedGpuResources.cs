@@ -318,7 +318,8 @@ namespace Revale.Weather
             try
             {
                 long minGen = frameGen > 0L ? frameGen - 1L : 0L;
-                object[] bag = RenderBus.TryAcquireSharedResource(WaterSurfaceMapContract.BusKey, minGen);
+                object[] bag = RenderBus.TryAcquireSharedResource(WaterSurfaceMapContract.BusKey, minGen)
+                    ?? RenderBus.TryAcquireSharedResource("RevaleTidewright/WaterSurfaceMap", minGen);
                 if (bag == null || bag.Length < SharedResourceBag.Length)
                     return false;
                 var srv = bag[SharedResourceBag.IdxSrvObject] as ShaderResourceView;
@@ -1832,7 +1833,8 @@ namespace Revale.Weather
                 if (targetDev != null && targetDev.NativePointer != IntPtr.Zero && RenderBus.SupportsSharedResources)
                 {
                     long minGen = frameGen > 0L ? frameGen - 1L : 0L;
-                    object[] bag = RenderBus.TryAcquireSharedResource(WaterSurfaceMapContract.BusKey, minGen);
+                    object[] bag = RenderBus.TryAcquireSharedResource(WaterSurfaceMapContract.BusKey, minGen)
+                        ?? RenderBus.TryAcquireSharedResource("RevaleTidewright/WaterSurfaceMap", minGen);
                     if (bag != null && bag.Length >= SharedResourceBag.Length)
                     {
                         var srv = bag[SharedResourceBag.IdxSrvObject] as ShaderResourceView;

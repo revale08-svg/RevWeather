@@ -16,6 +16,7 @@ namespace Revale.Weather
         public WeatherArchetype ActiveArchetype;
         public string LiveWeatherName;
         public bool IsManualOverride;
+        public bool DisallowManualWeatherPreview;
         public float Intensity;
 
         public CameraShelterState ShelterState;
@@ -314,6 +315,11 @@ namespace Revale.Weather
                     WeatherArchetype archetype;
                     if (TryParseArchetype(cmd, out archetype))
                     {
+                        if (status.DisallowManualWeatherPreview)
+                        {
+                            reply = "RevaleWeather: manual weather previews are disabled for non-admin multiplayer clients.";
+                            return true;
+                        }
                         float intensity = Clamp01(hasNum ? argVal : 1.0f);
                         configChanged = EnsureRelevantLayersEnabled(cfg, archetype);
                         driver.SetManualOverride(archetype, intensity);

@@ -1,5 +1,7 @@
 // RevaleWeather Wave 4B: 256x256 R11G11B10_Float world-space octahedral sky+cloud+aurora env (zero cloud raymarch; 16-step aurora shell).
 // Shared on RevRenderBus t100; local CB uses b10 (never include CloudCommon.hlsli — collides on b10).
+// Aurora reflection sampling adapted from Space Engineers Aurora Borealis (https://github.com/viktor-ferenczi/se-aurora),
+// MIT License — Copyright (c) 2026 (by Viktor Ferenczi). See THIRD-PARTY-NOTICES.md for the full license text.
 
 #include "WeatherCommon.hlsli"
 

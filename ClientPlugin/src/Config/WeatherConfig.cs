@@ -27,8 +27,8 @@ namespace Revale.Weather
         public bool EnableWorldGlass = true;
         public bool EnableVisor = true;
         public bool EnableSpotlights = true;
-        /// <summary>Outside-air altitude, snow, latitude and ocean cooling; also runs on dedicated servers.</summary>
-        public volatile bool EnableRealisticTemperature = true;
+        /// <summary>Optional off-by-default survival gameplay feature: altitude/latitude/snow/ocean cooling affecting outdoor farm plots and suit energy (also runs on dedicated servers).</summary>
+        public volatile bool EnableRealisticTemperature = false;
 
         /// <summary>Physical antisolar double rainbows during/after liquid precipitation (default ON; /rw toggle rainbow).</summary>
         public bool EnableRainbow = true;

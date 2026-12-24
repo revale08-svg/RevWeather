@@ -22,7 +22,7 @@
 ```text
 MIT License
 
-Copyright (c) Viktor Ferenczi
+Copyright (c) 2026
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -42,3 +42,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+---
+
+## 2. Original Clean-Room Audio Assets (`ClientPlugin/assets/Audio/SonicBoom_*.wav`)
+
+All eight `SonicBoom_*.wav` audio files (`SonicBoom_Onboard.wav`, `SonicBoom_Close.wav`, `SonicBoom_Far.wav`, `SonicBoom_VeryFar.wav`, `SonicBoom_Large_Onset.wav`, `SonicBoom_Large_Close.wav`, `SonicBoom_Large_Far.wav`, `SonicBoom_Large_VeryFar.wav`) are original clean-room procedural DSP syntheses (N-wave shock pressure profiles with atmospheric dispersion and filtered rumble) authored by **Revale** specifically for Rev Weather, mastered to 44100 Hz 16-bit mono PCM, and released under this repository's MIT License (and CC0 1.0 Public Domain for standalone audio reuse).
