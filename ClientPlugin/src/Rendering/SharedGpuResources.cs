@@ -338,23 +338,38 @@ namespace Revale.Weather
         }
 #endif
 
-        public static WeatherSharedCbData PackSharedCb(WeatherFrameSnapshot snap, RoofHeightSnapshot roof, int roomGridCount, bool shoreStencilActive = false)
+        public static WeatherSharedCbData PackSharedCb(WeatherFrameSnapshot snap, RoofHeightSnapshot roof, int roomGridCount, bool shoreStencilActive = false, Vector3D? renderCamera = null)
         {
             if (snap == null)
                 return default(WeatherSharedCbData);
 
+            // The passes rebuild each pixel's place from the depth buffer, which belongs to the RENDER camera. The snapshot's is the simulation's:
+            // it trails by a frame while the view moves, and on a flat beach a few centimetres of that is metres of shoreline (the wet sand
+            // jumped as the player zoomed). A cut or a teleport (over 60 m) keeps the snapshot's own.
+            Vector3D cam = snap.CameraPos;
+            if (renderCamera.HasValue && (renderCamera.Value - snap.CameraPos).LengthSquared() < 3600.0)
+                cam = renderCamera.Value;
+            float camAltRel = snap.CamAltRel;
+            if (snap.HasPlanet && renderCamera.HasValue)
+            {
+                // all in double: the snapshot's went through a float up vector, which is 3 mm out at 52 km
+                double alt = (cam - snap.PlanetCenter).Length() - snap.PlanetRefRadius;
+                if (Math.Abs(alt - snap.CamAltRel) < 60.0)
+                    camAltRel = (float)alt;
+            }
+
             bool roofValid = roof != null && roof.Valid && roof.Heights != null && roof.Heights.Length >= RoofGridState.TotalCells;
 
-            Vector3D camFromAnchor = snap.CameraPos - snap.WorldAnchor;
+            Vector3D camFromAnchor = cam - snap.WorldAnchor;
             Vector3D e1D = new Vector3D(snap.PlanetE1.X, snap.PlanetE1.Y, snap.PlanetE1.Z);
             Vector3D e2D = new Vector3D(snap.PlanetE2.X, snap.PlanetE2.Y, snap.PlanetE2.Z);
             float anchorOffU = SanitizeFinite((float)Vector3D.Dot(camFromAnchor, e1D), 0f);
             float anchorOffV = SanitizeFinite((float)Vector3D.Dot(camFromAnchor, e2D), 0f);
-            Vector3D planetCenterCamRel = snap.PlanetCenter - snap.CameraPos;
+            Vector3D planetCenterCamRel = snap.PlanetCenter - cam;
 
             float roofCamOffU = 0f;
             float roofCamOffV = 0f;
-            float roofCamAltRel = snap.CamAltRel;
+            float roofCamAltRel = camAltRel;
             if (roofValid)
             {
                 if (roof.HasWorldFrame)
@@ -362,7 +377,7 @@ namespace Revale.Weather
                     Vector3D roofE1D = new Vector3D(roof.RoofE1.X, roof.RoofE1.Y, roof.RoofE1.Z);
                     Vector3D roofE2D = new Vector3D(roof.RoofE2.X, roof.RoofE2.Y, roof.RoofE2.Z);
                     Vector3D roofUpD = new Vector3D(roof.RoofUp.X, roof.RoofUp.Y, roof.RoofUp.Z);
-                    Vector3D fromRoofCtr = snap.CameraPos - roof.PlanetCenter;
+                    Vector3D fromRoofCtr = cam - roof.PlanetCenter;
                     double camU = Vector3D.Dot(fromRoofCtr, roofE1D);
                     double camV = Vector3D.Dot(fromRoofCtr, roofE2D);
                     double originU = roof.CenterU - RoofGridState.WorldSpan * 0.5;
@@ -394,7 +409,7 @@ namespace Revale.Weather
                 PlanetUpX = snap.PlanetUp.X,
                 PlanetUpY = snap.PlanetUp.Y,
                 PlanetUpZ = snap.PlanetUp.Z,
-                CamAltRel = snap.CamAltRel,
+                CamAltRel = camAltRel,
 
                 PlanetE1X = snap.PlanetE1.X,
                 PlanetE1Y = snap.PlanetE1.Y,
@@ -465,6 +480,127 @@ namespace Revale.Weather
                 FogColorB = snap.FogColor.Z,
                 FogDensity = snap.FogDensity,
             };
+        }
+
+        public struct PackedCameraBasis
+        {
+            public bool Valid;
+            public bool HasPlanet;
+            public Vector3D SimCameraPos;
+            public float SimCamAltRel;
+            public Vector3D PlanetCenter;
+            public double PlanetRefRadius;
+            public Vector3D WorldAnchor;
+            public Vector3D PlanetE1;
+            public Vector3D PlanetE2;
+            public bool RoofValid;
+            public bool RoofHasWorldFrame;
+            public Vector3D RoofPlanetCenter;
+            public Vector3D RoofE1;
+            public Vector3D RoofE2;
+            public Vector3D RoofUp;
+            public double RoofCenterU;
+            public double RoofCenterV;
+            public double RoofRefRadius;
+            public float RoofFallbackCamOffU;
+            public float RoofFallbackCamOffV;
+            public float RoofFallbackCamAltRel;
+            public float ShoreAmpProxyM;
+            public float ShoreSeaState01;
+            public float ShoreSwashPhase01;
+            public bool HasShoreSwashPhase;
+        }
+
+        public static PackedCameraBasis CaptureCameraBasis(WeatherFrameSnapshot snap, RoofHeightSnapshot roof)
+        {
+            var b = default(PackedCameraBasis);
+            if (snap == null) return b;
+            b.Valid = true;
+            b.HasPlanet = snap.HasPlanet;
+            b.SimCameraPos = snap.CameraPos;
+            b.SimCamAltRel = snap.CamAltRel;
+            b.PlanetCenter = snap.PlanetCenter;
+            b.PlanetRefRadius = snap.PlanetRefRadius;
+            b.WorldAnchor = snap.WorldAnchor;
+            b.PlanetE1 = new Vector3D(snap.PlanetE1.X, snap.PlanetE1.Y, snap.PlanetE1.Z);
+            b.PlanetE2 = new Vector3D(snap.PlanetE2.X, snap.PlanetE2.Y, snap.PlanetE2.Z);
+            b.ShoreAmpProxyM = snap.ShoreAmpProxyM;
+            b.ShoreSeaState01 = snap.ShoreSeaState01;
+            b.ShoreSwashPhase01 = snap.ShoreSwashPhase01;
+            b.HasShoreSwashPhase = snap.HasShoreSwashPhase;
+            bool roofValid = roof != null && roof.Valid && roof.Heights != null && roof.Heights.Length >= RoofGridState.TotalCells;
+            b.RoofValid = roofValid;
+            if (roofValid)
+            {
+                b.RoofHasWorldFrame = roof.HasWorldFrame;
+                b.RoofPlanetCenter = roof.PlanetCenter;
+                b.RoofE1 = new Vector3D(roof.RoofE1.X, roof.RoofE1.Y, roof.RoofE1.Z);
+                b.RoofE2 = new Vector3D(roof.RoofE2.X, roof.RoofE2.Y, roof.RoofE2.Z);
+                b.RoofUp = new Vector3D(roof.RoofUp.X, roof.RoofUp.Y, roof.RoofUp.Z);
+                b.RoofCenterU = roof.CenterU;
+                b.RoofCenterV = roof.CenterV;
+                b.RoofRefRadius = roof.RefRadius;
+                b.RoofFallbackCamOffU = roof.CamOffsetU;
+                b.RoofFallbackCamOffV = roof.CamOffsetV;
+                b.RoofFallbackCamAltRel = roof.CamAltRel;
+            }
+            return b;
+        }
+
+        public static void ApplyRenderCamera(ref WeatherSharedCbData cb, ref PackedCameraBasis basis, Vector3D eye, bool shoreStencilActive)
+        {
+            if (!basis.Valid) return;
+            Vector3D cam = (eye - basis.SimCameraPos).LengthSquared() < 3600.0 ? eye : basis.SimCameraPos;
+            float camAltRel = basis.SimCamAltRel;
+            if (basis.HasPlanet)
+            {
+                double alt = (cam - basis.PlanetCenter).Length() - basis.PlanetRefRadius;
+                if (Math.Abs(alt - basis.SimCamAltRel) < 60.0)
+                    camAltRel = (float)alt;
+            }
+
+            Vector3D camFromAnchor = cam - basis.WorldAnchor;
+            Vector3D planetCenterCamRel = basis.PlanetCenter - cam;
+            cb.CamAltRel = camAltRel;
+            cb.AnchorOffU = SanitizeFinite((float)Vector3D.Dot(camFromAnchor, basis.PlanetE1), 0f);
+            cb.AnchorOffV = SanitizeFinite((float)Vector3D.Dot(camFromAnchor, basis.PlanetE2), 0f);
+            cb.PlanetCenterX = SanitizeFinite((float)planetCenterCamRel.X, 0f);
+            cb.PlanetCenterY = SanitizeFinite((float)planetCenterCamRel.Y, 0f);
+            cb.PlanetCenterZ = SanitizeFinite((float)planetCenterCamRel.Z, 0f);
+            cb.CamFromAnchorX = SanitizeFinite((float)camFromAnchor.X, 0f);
+            cb.CamFromAnchorY = SanitizeFinite((float)camFromAnchor.Y, 0f);
+            cb.CamFromAnchorZ = SanitizeFinite((float)camFromAnchor.Z, 0f);
+            cb.HasPlanet = basis.HasPlanet
+                ? 1f + OceanShoreState.PackShoreCode(basis.ShoreAmpProxyM, basis.ShoreSeaState01, shoreStencilActive,
+                    basis.ShoreSwashPhase01, basis.HasShoreSwashPhase)
+                : 0f;
+
+            if (basis.RoofValid)
+            {
+                if (basis.RoofHasWorldFrame)
+                {
+                    Vector3D fromRoofCtr = cam - basis.RoofPlanetCenter;
+                    double camU = Vector3D.Dot(fromRoofCtr, basis.RoofE1);
+                    double camV = Vector3D.Dot(fromRoofCtr, basis.RoofE2);
+                    double originU = basis.RoofCenterU - RoofGridState.WorldSpan * 0.5;
+                    double originV = basis.RoofCenterV - RoofGridState.WorldSpan * 0.5;
+                    cb.RoofCamOffU = SanitizeFinite((float)(camU - originU), basis.RoofFallbackCamOffU);
+                    cb.RoofCamOffV = SanitizeFinite((float)(camV - originV), basis.RoofFallbackCamOffV);
+                    cb.RoofCamAltRel = SanitizeFinite((float)(Vector3D.Dot(fromRoofCtr, basis.RoofUp) - basis.RoofRefRadius), basis.RoofFallbackCamAltRel);
+                }
+                else
+                {
+                    cb.RoofCamOffU = SanitizeFinite(basis.RoofFallbackCamOffU, 0f);
+                    cb.RoofCamOffV = SanitizeFinite(basis.RoofFallbackCamOffV, 0f);
+                    cb.RoofCamAltRel = SanitizeFinite(basis.RoofFallbackCamAltRel, basis.SimCamAltRel);
+                }
+            }
+            else
+            {
+                cb.RoofCamOffU = 0f;
+                cb.RoofCamOffV = 0f;
+                cb.RoofCamAltRel = camAltRel;
+            }
         }
 
         public static WeatherDynamicCbData PackDynamicCb(WeatherFrameSnapshot snap, WeatherConfig cfg = null, bool cloudShadowValid = false)
@@ -1227,7 +1363,11 @@ namespace Revale.Weather
                 && RenderBus.TryAcquireSharedResource("RevRenderEngine/RoomMaskDemand", Math.Max(0L, RenderBus.CurrentFrameGen - 2L)) != null;
         }
 
-        void RefreshRoomMask(StageContext sc) { PublishRoomMaskSharedResource(); }
+        void RefreshRoomMask(StageContext sc)
+        {
+            SyncRenderCamera(sc.DeviceContext);
+            PublishRoomMaskSharedResource();
+        }
 
         public void PublishRoomMaskSharedResource()
         {
@@ -1291,6 +1431,10 @@ namespace Revale.Weather
         /// </summary>
         bool HasPendingChange(WeatherFrameSnapshot snap, RoomMaskSnapshot rooms, RoofHeightSnapshot roof, WeatherConfig cfg)
         {
+            Vector3D renderEye;
+            bool renderCamMoved = _hasUploadedOnce && _packedBasis.Valid
+                && ImprintSuppressionHooks.TryGetRenderCameraPosition(out renderEye)
+                && Vector3D.DistanceSquared(renderEye, _packedCam) >= 1e-8;
             return !ReferenceEquals(snap, _lastTickSnap)
                 || (snap != null && snap.Sequence != _lastTickSnapSeq)
                 || !ReferenceEquals(rooms, _lastTickRooms)
@@ -1300,6 +1444,7 @@ namespace Revale.Weather
                 || !ReferenceEquals(cfg, _lastTickCfg)
                 || PendingExternalRoomMaskDemand != _lastTickExternalDemand
                 || OceanShoreState.IsStencilActive() != _lastUploadedStencilActive
+                || renderCamMoved
                 || RoomMaskPoseIsStale(snap);
         }
 
@@ -1710,8 +1855,15 @@ namespace Revale.Weather
                 _lastRoofHeights = roof.Heights;
             }
 
-            WeatherSharedCbData sharedData = PackSharedCb(snap, roof, roomGridCount, OceanShoreState.IsStencilActive());
+            Vector3D renderEye;
+            bool hasRenderEye = ImprintSuppressionHooks.TryGetRenderCameraPosition(out renderEye);
+            bool stencilActive = OceanShoreState.IsStencilActive();
+            WeatherSharedCbData sharedData = PackSharedCb(snap, roof, roomGridCount, stencilActive, hasRenderEye ? renderEye : (Vector3D?)null);
             UploadConstantBuffer(immediateCtx, _sharedCb, ref sharedData);
+            _packedSharedCb = sharedData;
+            _packedBasis = CaptureCameraBasis(snap, roof);
+            _packedStencilActive = stencilActive;
+            _packedCam = hasRenderEye ? renderEye : snap.CameraPos;
 
             bool shadowValid = CloudShadowSrv != null
                 && snap.HasCloudPlanet
@@ -2144,6 +2296,39 @@ namespace Revale.Weather
             return null;
         }
 
+        WeatherSharedCbData _packedSharedCb;
+        PackedCameraBasis _packedBasis;
+        bool _packedStencilActive;
+        Vector3D _packedCam;
+
+        /// <summary>
+        /// Refreshes camera-relative shared CB fields for the live render camera from an immutable value-type basis
+        /// (zero allocation, zero read of ring-reused simulation snapshots). Invoked at BeforeLighting order 5 before
+        /// all weather passes so Coating, Fog, Clouds, Precipitation, and Water see one consistent render camera.
+        /// </summary>
+        internal void SyncRenderCamera(DxDeviceContext ctx)
+        {
+            Vector3D eye;
+            if (ctx == null || !ImprintSuppressionHooks.TryGetRenderCameraPosition(out eye))
+                return;
+            bool stencilActive = OceanShoreState.IsStencilActive();
+            WeatherSharedCbData data;
+            lock (_gpuSyncLock)
+            {
+                if (Volatile.Read(ref _disposed) != 0 || !_gpuReady || _sharedCb == null || !_packedBasis.Valid)
+                    return;
+                if (Vector3D.DistanceSquared(eye, _packedCam) < 1e-8 && stencilActive == _packedStencilActive)
+                    return;
+                data = _packedSharedCb;
+                PackedCameraBasis basis = _packedBasis;
+                ApplyRenderCamera(ref data, ref basis, eye, stencilActive);
+                UploadConstantBuffer(ctx, _sharedCb, ref data);
+                _packedSharedCb = data;
+                _packedCam = eye;
+                _packedStencilActive = stencilActive;
+            }
+        }
+
         static void UploadConstantBuffer<T>(DxDeviceContext ctx, DxBuffer buf, ref T data) where T : struct
         {
             var box = ctx.MapSubresource(buf, 0, MapMode.WriteDiscard, SharpDX.Direct3D11.MapFlags.None);
@@ -2198,6 +2383,8 @@ namespace Revale.Weather
         {
             _gpuReady = false;
             _hasUploadedOnce = false;
+            _packedBasis = default(PackedCameraBasis);
+            _packedStencilActive = false;
             ClearCloudShadowBinding();
             RevokeRoomMask();
             Array.Clear(_roomSharedBag, 0, _roomSharedBag.Length);

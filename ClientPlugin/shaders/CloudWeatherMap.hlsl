@@ -40,7 +40,10 @@ float CloudBakeFairCoverage(float3 dirW, float r, float baseCov, float regimeTer
     float syn1 = CloudShapeTex.SampleLevel(WeatherWrapSampler, pMacro / (26000.0 * planetScale), 0.0).r;
     float syn2 = CloudShapeTex.SampleLevel(WeatherWrapSampler, (pMacro * 1.15 + float3(3700.0, 1100.0, 5300.0)) / (9800.0 * planetScale), 0.0).r;
     float macroField = smoothstep(0.20, 0.80, syn1 * 0.62 + syn2 * 0.38);
-    return saturate(baseCov + (macroField - 0.54) * 0.72 + regimeTerm + oroDelta);
+    float streetStr;
+    if (CloudWindStreets(streetStr))
+        macroField = max(macroField * 0.9, CloudStreetField(dirW, max(CloudShellParams.x, 100.0), syn1, macroField, streetStr));
+    return saturate(baseCov + (macroField - CLOUD_COV_PIVOT) * CLOUD_COV_GAIN + regimeTerm + oroDelta);
 }
 
 float4 ps_main(WeatherFullscreenVsOut inp) : SV_Target0
@@ -115,8 +118,6 @@ float4 ps_main(WeatherFullscreenVsOut inp) : SV_Target0
                 maxCov = max(maxCov, CloudBakeFairCoverage(d, r, baseCov, regimeTerm, oroDelta, curl, planetScale));
             }
         }
-        if (useLenticular)
-            maxCov = 1.0;
         if (baseCov > 0.05 && altoBelt > 0.20 && !useLenticular)
             maxCov = max(maxCov, 0.5);
     }

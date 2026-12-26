@@ -55,6 +55,19 @@ float3 EvalCloudBoltGlowAtHit(float3 rayDir, float hitDist, int lightCount, floa
     return boltGlow * aerialAtten;
 }
 
+// 2026-12-26: a bolt inside a cloud shows the cloud: thin places blaze, the thick heads in front stand dark against it. By distance alone it was a lamp
+// behind a sheet. The cloud's own billows at the lit skin and halfway in: once a pixel, and only while something flashes.
+float CloudBoltPattern(float3 rayDir, float hitDist)
+{
+    float sinD, cosD;
+    sincos(CloudCameraDelta.w, sinD, cosD);
+    float3 pw = CloudRotateDrift(hitDist * rayDir - CloudPlanetCtr.xyz, sinD, cosD), inward = CloudRotateDrift(rayDir, sinD, cosD);
+    float big = dot(CloudShapeTex.SampleLevel(WeatherWrapSampler, (pw + inward * 420.0) / 6200.0, 1.0).gba, float3(0.44, 0.32, 0.24));
+    float small = dot(CloudShapeTex.SampleLevel(WeatherWrapSampler, pw / 2100.0, 1.8).gba, float3(0.52, 0.30, 0.18));
+    float thick = saturate(big * 0.80 + small * 0.20);
+    return 0.30 + 1.7 * exp(-6.0 * max(thick - 0.34, 0.0)) * (0.80 + 0.20 * smoothstep(0.75, 0.35, small));
+}
+
 float4 ps_main(WeatherFullscreenVsOut inp) : SV_Target0
 {
     bool drawClouds = (CloudPlanetCtr.w > 0.5 && CloudShellParams.w > 1e-4);
@@ -503,6 +516,9 @@ float4 ps_main(WeatherFullscreenVsOut inp) : SV_Target0
         cloud.rgb = clamp(cloud.rgb * orbitFade, 0.0, 96.0);
         cloud.a = saturate(cloud.a * orbitFade);
         boltGlowAccum *= orbitFade;
+        [branch]
+        if (dot(boltGlowAccum, boltGlowAccum) > 1e-7 && cloudHitDist > 10.0 && cloudHitDist < 59000.0)
+            boltGlowAccum *= CloudBoltPattern(rayDir, cloudHitDist);
 
         // Stateless full-res lightning flash illumination on clouds (zero temporal history contamination:
         // per-tap localized 6 km Karis bolt glow already accumulated above, plus camera-local globalFlash

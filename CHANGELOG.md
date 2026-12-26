@@ -42,7 +42,15 @@
 
 All notable features, improvements, and bug fixes for this plugin are recorded here in reverse-chronological order.
 
-## [0.5.29] — 2026-12-24
+## [0.5.29] — 2026-12-26
+
+### Added & Improved (Synced from Discoverse rc3–rc7 + Independent Review)
+- **Volumetric clouds, sea reflection parity, and wet-surface gloss (`CloudCommon.hlsli`, `VolumetricClouds.hlsl`, `VolumetricCloudsComposite.hlsl`, `CloudWeatherMap.hlsl`, `SkyCloudOcta.hlsl`, `WeatherCoat.hlsl`):**
+  - Upgraded cloud silhouettes (flat bases, domed billows read at two scales, scrap culling, `CloudStreetField` cumulus rows replacing stretched wind ribbons), crevice/relief shading, matched sea reflections in `CloudWeatherMap`/`SkyCloudOcta`, fold-shaped lightning glow, and `WeatherFilteredGloss` normal-spread sparkle filtering. `WorldGlassWeather.hlsli` untouched.
+- **Steady shoreline wetness & race-free render-camera CB sync (`SharedGpuResources.cs`, `SurfaceCoatingPass.cs`, `WeatherSphereReader.cs`, `OceanShoreState.cs`, `Plugin.cs`):**
+  - Replaced simulation-camera wet-sand drift with render-camera packing (`PackSharedCb` + value-type `PackedCameraBasis` synced at `BeforeLighting` order `5` ahead of all weather passes, eliminating ring-buffer snapshot mutation races and mid-frame camera splits).
+  - Bridged transient single-frame sea/shore lookup misses with a 2 s phase-advancing shore-row hold and 5 s sea-level hold, with full cleanup in `WeatherSphereReader.Reset()` across session unloads.
+  - Preserved all Wave 1 PluginHub remediations verbatim (`RevRenderBus` thin facade + `<DependencyIds>`, `LoadAssets`, `UserDataPath`, `EnableGpuSafetyCutoff=false`, `EnableRealisticTemperature=false`, MP fairness, and `se-aurora` detection).
 
 ### Changed
 - **`EnableRealisticTemperature` now defaults to `false` (`WeatherConfig.cs`):** Prevents undisclosed survival temperature drops (which could freeze outdoor vanilla farm plots and increase suit drain); documented explicitly as an optional opt-in gameplay feature.

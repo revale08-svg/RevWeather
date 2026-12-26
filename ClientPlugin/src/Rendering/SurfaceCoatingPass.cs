@@ -345,6 +345,8 @@ namespace Revale.Weather
                 return;
             }
 
+            _shared.SyncRenderCamera(sc.DeviceContext);
+
             bool shoreWithStencil = cfg.EnableCoating && stencilActive && snap.DebugMode == DebugOverlayMode.Off
                 && snap.HasPlanet && (snap.PlanetSeaRadius > OceanShoreState.MinSeaRadiusM || hasWaterMap);
             bool ran;

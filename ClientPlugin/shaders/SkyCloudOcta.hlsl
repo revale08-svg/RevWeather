@@ -296,7 +296,7 @@ float3 EvaluateOctaSky(float3 rayDir)
                 if (OctaParams1.x > 0.5)
                 {
                     float wmCov = OctaCloudWeatherMap.SampleLevel(WeatherClampSampler, uMap, 0.0).r;
-                    fairCov = saturate(lerp(coverage, max(wmCov, coverage * 0.65), 0.65));
+                    fairCov = saturate(lerp(coverage, max(wmCov, coverage * 0.45), 0.82));      // the sea shows the same clusters and lanes as the sky over it
                 }
 
                 float cloudMask;

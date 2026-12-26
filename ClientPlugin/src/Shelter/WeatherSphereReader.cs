@@ -108,6 +108,13 @@ namespace Revale.Weather
         float _shoreBusSea;
         bool _shoreBusHasSwash;
         float _shoreBusSwashPhase01;
+        // 2026-12-26: Tidewright publishes from the render thread, this reads on the game thread. One late frame used to turn the wet sand to the
+        // wind's own wider band, or off altogether, for a single tick: the last good row is held for a moment, its waves running on.
+        long _shoreHoldPlanetId;
+        double _shoreHoldSec = double.NegativeInfinity;
+        float _shoreHoldSeaR, _shoreHoldAmp, _shoreHoldSea, _shoreHoldPhase01, _shoreHoldOmega;
+        bool _shoreHoldHasSwash;
+        double _hwSeaGoodSec = double.NegativeInfinity;
         long _loggedSeaPlanetId;
         Func<object, int> _planetAtmoRenderIdxGetter;
         FieldInfo _planetAtmoRenderIdxGetterField;
@@ -171,6 +178,15 @@ namespace Revale.Weather
             _hwSeaCacheValue = 0.0;
             _hwSeaCacheSec = double.NegativeInfinity;
             _hwSeaCachePlanetId = 0L;
+            _hwSeaGoodSec = double.NegativeInfinity;
+            _shoreHoldPlanetId = 0L;
+            _shoreHoldSec = double.NegativeInfinity;
+            _shoreHoldSeaR = 0f;
+            _shoreHoldAmp = 0f;
+            _shoreHoldSea = 0f;
+            _shoreHoldPhase01 = 0f;
+            _shoreHoldOmega = 0f;
+            _shoreHoldHasSwash = false;
             _terrainMap.Reset();
 #endif
         }
@@ -2178,6 +2194,11 @@ namespace Revale.Weather
                         }
                     }
 
+                    // a walk that finds nothing while the lists are being rebuilt is not a sea that dried up: keep the level for a few seconds
+                    if (candidateSeaR > 100.0)
+                        _hwSeaGoodSec = _totalReadSec;
+                    else if (planetId == _hwSeaCachePlanetId && _hwSeaCacheValue > 100.0 && _totalReadSec >= _hwSeaGoodSec && _totalReadSec - _hwSeaGoodSec < 5.0)
+                        candidateSeaR = _hwSeaCacheValue;
                     _hwSeaCacheValue = candidateSeaR;
                     _hwSeaCachePlanetId = planetId;
                     _hwSeaCacheSec = _totalReadSec;
@@ -2206,7 +2227,19 @@ namespace Revale.Weather
                         _shoreBusSea = busSea;
                         _shoreBusHasSwash = busHasSwash;
                         _shoreBusSwashPhase01 = busSwashPhase;
+                        _shoreHoldPlanetId = planetId; _shoreHoldSec = _totalReadSec;
+                        _shoreHoldSeaR = busResolved; _shoreHoldAmp = busAmp; _shoreHoldSea = busSea;
+                        _shoreHoldHasSwash = busHasSwash; _shoreHoldPhase01 = busSwashPhase; _shoreHoldOmega = busHasSwash ? _shoreBusScratch[8] : 0f;
                     }
+                }
+                if (!_shoreBusValid && planetId == _shoreHoldPlanetId && _totalReadSec >= _shoreHoldSec && _totalReadSec - _shoreHoldSec < OceanShoreState.ShoreHoldSeconds)
+                {
+                    seaRadius = _shoreHoldSeaR;
+                    _shoreBusValid = true;
+                    _shoreBusAmp = _shoreHoldAmp;
+                    _shoreBusSea = _shoreHoldSea;
+                    _shoreBusHasSwash = _shoreHoldHasSwash;
+                    _shoreBusSwashPhase01 = OceanShoreState.AdvancePhase01(_shoreHoldPhase01, _shoreHoldOmega, _totalReadSec - _shoreHoldSec);
                 }
                 if (seaRadius > 100f && _loggedSeaPlanetId != planetId)
                 {

@@ -899,6 +899,37 @@ float CloudStormRefreshSpacing()
     return clamp(spacing, 600.0, 8000.0);
 }
 
+// ---------------------------------------------------------------------------------------------------
+// 2026-12-26 THE SHAPE, in one place: the march, its sun taps and the weather map must all see the same cloud. (HighWinds drew one field, stretched
+// 3.6 times along the wind, and shaded it with another: the dark patches fell anywhere, as black smoke.)
+// ---------------------------------------------------------------------------------------------------
+static const float CLOUD_COV_PIVOT = 0.63;       // firmer skins and a wide foot fill more sky: the same coverage number keeps the same share of blue
+static const float CLOUD_COV_GAIN = 0.92;        // how far the synoptic field swings coverage: clusters and clear lanes, not an even scatter of scraps
+static float g_cloudCrevice = 0.0;               // 0 on a billow, 1 in the fold between two: set by the last detailed density sample
+static float g_cloudBump = 0.0;                  // > 0: the detail rises toward the sun from here (that side is in its shade)
+static float3 g_cloudSunPattern = float3(0.0, 0.0, 0.0);  // the sun's direction in the drifting pattern's frame
+
+bool CloudWindStreets(out float strength)
+{
+    int formKind = clamp((int)(CloudFormationParams.x + 0.5), 0, 7);
+    strength = formKind == 1 ? saturate(CloudFormationParams.y) : 0.0;
+    return strength > 0.01;
+}
+// Wind over the sea and warm land rolls the lowest kilometre into streets along itself, two to three times as far apart as it is deep (LeMone 1973).
+// The wind here blows along the parallels, so a street is a band of latitude, wandering with the synoptic field.
+float CloudStreetField(float3 unitDir, float rBase, float syn1, float macroField, float strength)
+{
+    float across = asin(clamp(unitDir.y, -1.0, 1.0)) * rBase;
+    float street = smoothstep(0.12, 0.88, 0.5 + 0.5 * sin(across * (6.2831853 / 4600.0) + (syn1 - 0.5) * 4.0));
+    return lerp(macroField, saturate(macroField * 0.34 + street * 0.72), strength);
+}
+// Cumulus stands on the condensation level: wide and flat at the foot, drawn in toward the top.
+float CloudFootFill(float h) { return 0.13 * (1.0 - smoothstep(0.04, 0.24, h)) - 0.07 * smoothstep(0.30, 0.85, h); }
+// The billows' own octaves (about 1200, 600 and 300 m). The coarse one had five eighths of the say and the heads came out as one round lump.
+float CloudBillowFbm(float4 shape, float orbitView) { return dot(shape.gba, lerp(float3(0.44, 0.32, 0.24), float3(0.625, 0.25, 0.125), orbitView)); }
+// A droplet cloud is opaque within tens of metres of its skin. The noise alone thinned out over hundreds: a soft smear with no surface to light.
+float CloudSkin(float d) { return d * (1.5 - 0.5 * d); }
+
 // Core volumetric cloud density evaluator using pre-cached storm-front state, pre-computed planet-spin
 // trig (sinD/cosD), weather map (t81), orographic warp (t80), and continuous distance/orbital LOD anti-aliasing.
 float SampleCloudDensityCorePlanetRelative(
@@ -1021,7 +1052,9 @@ float SampleCloudDensityCorePlanetRelative(
     float3 lenticularSphUv = float3(0.0, 0.0, 0.0);
     float3 lenticularPoleUv = float3(0.0, 0.0, 0.0);
     float lenticularPoleBlend = 0.0;
-    bool useLenticularUv = (formKind == 1 && formStr > 0.01);
+    bool useLenticularUv = false;      // the stretched ribbons are retired: CloudStreetField
+    float streetStr;
+    bool windStreets = CloudWindStreets(streetStr);
     float lenticularBand = 0.5;
     if (useLenticularUv)
     {
@@ -1092,9 +1125,9 @@ float SampleCloudDensityCorePlanetRelative(
     float syn1W = lerp(0.62, 0.78, orbitView);
     float synoptic = syn1 * syn1W + syn2 * (1.0 - syn1W);
     float macroField = smoothstep(0.20, 0.80, synoptic);
-    if (useLenticularUv)
-        macroField = lerp(macroField, macroField * 0.18 + lenticularBand * 0.82, formStr * 0.92);
-    else if (orbitView > 1e-3)
+    if (windStreets)
+        macroField = CloudStreetField(unitDir, rBase, syn1, macroField, streetStr * (1.0 - orbitView));
+    if (orbitView > 1e-3)
     {
         // Mean-neutral curved Rossby-wave weather belts (evaluated strictly on world-locked unitDir.y
         // and syn1/syn2 so clouds NEVER slide or shred while climbing/descending!).
@@ -1107,7 +1140,7 @@ float SampleCloudDensityCorePlanetRelative(
     float regimeWeight = lerp(0.40, 1.0, 1.0 - smoothstep(0.65, 0.95, baseCov))
                        * (useLenticularUv ? (1.0 - formStr * 0.90) : 1.0)
                        * (1.0 - 0.75 * CloudRegimeClearWeight());
-    float fairCov = (baseCov <= 0.005) ? 0.0 : saturate(baseCov + (macroField - 0.54) * 0.72 + regimeCovBias * regimeWeight + oroDelta);
+    float fairCov = (baseCov <= 0.005) ? 0.0 : saturate(baseCov + (macroField - CLOUD_COV_PIVOT) * CLOUD_COV_GAIN + regimeCovBias * regimeWeight + oroDelta);
     float effCov = lerp(fairCov, max(fairCov, 0.95), stormCovBoost);
     if (effCov <= CLOUD_EMPTY_COVERAGE && (baseCov <= 0.05 || altoBelt <= 0.20 || useLenticularUv))
         return 0.0;
@@ -1140,15 +1173,16 @@ float SampleCloudDensityCorePlanetRelative(
         shape = lerp(shape, shapeL, formStr);
     }
     float shapeR = saturate(0.5 + (shape.r - 0.5) * (1.0 + min(shapeMip, 2.30) * 0.20));
-    float lowFreqFbm = shape.g * 0.625 + shape.b * 0.25 + shape.a * 0.125;
+    float lowFreqFbm = CloudBillowFbm(shape, orbitView);
     // In orbit, trade hard cellular Worley chunks for silky wispy multi-octave FBM structure (weight-only, zero coord slide).
     if (orbitView > 1e-3 && !useLenticularUv)
     {
         float orbWispy = saturate(shapeR * 0.22 + shape.g * 0.48 + lowFreqFbm * 0.30);
         shapeR = lerp(shapeR, orbWispy, orbitView * 0.88);
     }
-    float fbmCarve = (formKind == 2 && formStr > 0.01) ? lerp(0.82, 0.52, formStr) : lerp(0.72, 0.84, effCloudType);
+    float fbmCarve = (formKind == 2 && formStr > 0.01) ? lerp(0.82, 0.52, formStr) : lerp(0.84, 0.98, effCloudType);
     fbmCarve = lerp(fbmCarve, fbmCarve * 0.50, orbitView * 0.85);
+    shapeR = saturate(shapeR + CloudFootFill(heightFrac) * (1.0 - orbitView));
     float baseCloud = CloudRemapClamped(shapeR, -(1.0 - lowFreqFbm) * fbmCarve, 1.0, 0.0, 1.0);
     if (orbitView > 1e-3)
     {
@@ -1176,6 +1210,9 @@ float SampleCloudDensityCorePlanetRelative(
         cloudDensity = max(cloudDensity, orbitVeil);
     }
 
+    // a body too thin to keep its shape is on its way out: no trail of scraps round every cloud
+    cloudDensity *= lerp(smoothstep(-0.02, 0.10, cloudDensity), 1.0, max(orbitView, saturate(altoProfile * 4.0)));
+
     float detailDistFade = (1.0 - smoothstep(18000.0, 38000.0, sampleDist))
                          * (1.0 - smoothstep(620.0, 1050.0, max(stepDt, 0.0)));
     [branch]
@@ -1192,27 +1229,35 @@ float SampleCloudDensityCorePlanetRelative(
         }
         float highFreqFbm = det.r * 0.625 + det.g * 0.25 + det.b * 0.125;
         float turretMask = smoothstep(0.45, 0.90, heightFrac) * 0.35;
-        float edgeMask = saturate((1.0 - smoothstep(0.28, 0.86, cloudDensity)) + turretMask);
-        // Second high-frequency (~175 m) cauliflower detail octave on cumulus silhouettes & sunlit turrets.
-        float fineFade = (1.0 - smoothstep(3800.0, 14500.0, sampleDist))
-                       * (1.0 - orbitView)
-                       * (1.0 - smoothstep(160.0, 380.0, max(stepDt, 0.0)));
-        [branch]
-        if (!useLenticularUv && edgeMask > 0.14 && fineFade > 0.02)
-        {
-            float fineMip = clamp(log2(max(1.0, nyquistWorld / 5.47)), 0.0, 2.5);
-            float3 fineCoord = (pStretched + (det.rgb - 0.5) * 95.0) / 175.0;
-            float4 fineDet = CloudDetailTex.SampleLevel(WeatherWrapSampler, fineCoord, fineMip);
-            float fineFbm = fineDet.r * 0.625 + fineDet.g * 0.25 + fineDet.b * 0.125;
-            highFreqFbm = lerp(highFreqFbm, highFreqFbm * 0.62 + fineFbm * 0.38, fineFade * 0.72);
-        }
+        // the folds go into the body too, or the lit side of a big cloud is a smooth balloon
+        float edgeMask = saturate(max(1.0 - smoothstep(0.28, 0.86, cloudDensity), 0.46) + turretMask);
+        // 2026-12-26 THE CAULIFLOWER: round billows from the shape volume's own cells, read again at a quarter of its size (about 300, 150 and 75 m).
+        // The detail volume has threads, not heads: good for torn wisps, woolly as a surface. Read a second time 55 m toward the sun, the pair says
+        // which side of a head is lit.
+        float billowFade = (1.0 - smoothstep(9000.0, 26000.0, sampleDist)) * (1.0 - orbitView) * (1.0 - smoothstep(260.0, 560.0, max(stepDt, 0.0)));
         float highFreqMod = lerp(1.0 - highFreqFbm, highFreqFbm, saturate(heightFrac * 3.5));
+        [branch]
+        if (billowFade > 0.02)
+        {
+            const float kBillowTile = 1180.0;
+            // half resolution, one jittered march: a head smaller than two of its pixels is noise, so the finest level is left out from the start
+            float billowMip = clamp(log2(max(1.0, 2.0 * nyquistWorld / (kBillowTile / 128.0))) + 1.2, 0.0, 4.0);
+            float3 bp = (pWorld + shear * 0.5 + (det.rgb - 0.5) * 46.0 + (shape.gba - 0.5) * 220.0) / kBillowTile;      // bent by the big shape: a wide deck from above showed the tile
+            float b0 = dot(CloudShapeTex.SampleLevel(WeatherWrapSampler, bp, billowMip).gba, float3(0.52, 0.30, 0.18));
+            float b1 = dot(CloudShapeTex.SampleLevel(WeatherWrapSampler, bp + g_cloudSunPattern * (55.0 / kBillowTile), billowMip).gba, float3(0.52, 0.30, 0.18));
+            float fold = smoothstep(0.80, 0.26, b0);      // smooth at both ends: a clamped one ruled hard rims that crawl at half resolution
+            highFreqMod = lerp(highFreqMod, fold * 0.74 + highFreqMod * 0.16, billowFade * lerp(0.55, 0.90, saturate(heightFrac * 2.5)));
+            float nearFade = smoothstep(40.0, 300.0, sampleDist);      // inside a cloud there is only white: no lit and shaded folds an arm's length away
+            g_cloudBump = (b1 - b0) * billowFade * nearFade;
+            g_cloudCrevice = fold * billowFade * nearFade;
+        }
         float erodeAmt = lerp(0.37, 0.49, effCloudType);
         if (formKind == 1 && formStr > 0.01) erodeAmt = lerp(erodeAmt, 0.24, formStr);
         else if (formKind == 6 && formStr > 0.01) erodeAmt = lerp(erodeAmt, 0.54, formStr);
         cloudDensity = CloudRemapClamped(cloudDensity, highFreqMod * erodeAmt * edgeMask * detailDistFade, 1.0, 0.0, 1.0);
     }
 
+    cloudDensity = lerp(CloudSkin(saturate(cloudDensity)), cloudDensity, orbitView);
     float combined = cloudDensity * terrainClearFade * max(CloudLookParams.z, 0.1);
     return clamp(combined, 0.0, 2.0);
 }
@@ -1295,6 +1340,9 @@ float SampleCloudDensityLightTap(
     float syn1 = CloudShapeTex.SampleLevel(WeatherWrapSampler, pMacro / syn1Scale, syn1Mip).r;
     float macroField = smoothstep(0.20, 0.80, syn1);
     float3 unitDirL = pWorld / r;
+    float streetStrL;
+    if (CloudWindStreets(streetStrL))
+        macroField = CloudStreetField(unitDirL, rBase, syn1, macroField, streetStrL * (1.0 - orbitView));
     if (orbitView > 1e-3)
     {
         float latPhase = unitDirL.y * 13.5 + (syn1 - 0.5) * 3.4;
@@ -1304,7 +1352,7 @@ float SampleCloudDensityLightTap(
     }
 
     float regimeWeight = lerp(0.40, 1.0, 1.0 - smoothstep(0.65, 0.95, baseCov)) * (1.0 - 0.75 * CloudRegimeClearWeight());
-    float fairCov = (baseCov <= 0.005) ? 0.0 : saturate(baseCov + (macroField - 0.54) * 0.72 + sm.regimeCovBias * regimeWeight + sm.oroDelta);
+    float fairCov = (baseCov <= 0.005) ? 0.0 : saturate(baseCov + (macroField - CLOUD_COV_PIVOT) * CLOUD_COV_GAIN + sm.regimeCovBias * regimeWeight + sm.oroDelta);
     float effCov = lerp(fairCov, max(fairCov, 0.95), sm.stormCovBoost);
     if (effCov <= CLOUD_EMPTY_COVERAGE)
         return 0.0;
@@ -1324,14 +1372,15 @@ float SampleCloudDensityLightTap(
     float3 shapePos = pWorld + shear;
     float4 shape = CloudShapeTex.SampleLevel(WeatherWrapSampler, shapePos / shapeCellScale, shapeMip);
     float shapeR = saturate(0.5 + (shape.r - 0.5) * (1.0 + min(shapeMip, 2.30) * 0.20));
-    float lowFreqFbm = shape.g * 0.625 + shape.b * 0.25 + shape.a * 0.125;
+    float lowFreqFbm = CloudBillowFbm(shape, orbitView);
     if (orbitView > 1e-3)
     {
         float orbWispy = saturate(shapeR * 0.22 + shape.g * 0.48 + lowFreqFbm * 0.30);
         shapeR = lerp(shapeR, orbWispy, orbitView * 0.88);
     }
-    float fbmCarve = lerp(0.72, 0.84, sm.effCloudType);
+    float fbmCarve = lerp(0.84, 0.98, sm.effCloudType);
     fbmCarve = lerp(fbmCarve, fbmCarve * 0.50, orbitView * 0.85);
+    shapeR = saturate(shapeR + CloudFootFill(heightFrac) * (1.0 - orbitView));
     float baseCloud = CloudRemapClamped(shapeR, -(1.0 - lowFreqFbm) * fbmCarve, 1.0, 0.0, 1.0);
     if (orbitView > 1e-3)
     {
@@ -1356,6 +1405,7 @@ float SampleCloudDensityLightTap(
         float tClear = lerp(smoothstep(0.0, 260.0, r - (rBase + sm.terrainRel)), 1.0, smoothstep(0.15, 0.50, orbitView));
         cloudDensity *= tClear;
     }
+    cloudDensity = lerp(CloudSkin(saturate(cloudDensity)), cloudDensity, orbitView);
     return clamp(cloudDensity * max(CloudLookParams.z, 0.1), 0.0, 2.0);
 }
 float SampleCloudDensityLightTap(

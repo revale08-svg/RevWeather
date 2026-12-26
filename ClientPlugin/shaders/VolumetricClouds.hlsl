@@ -325,6 +325,7 @@ CloudMarchOut ps_main(WeatherFullscreenVsOut inp)
     float hitDistAccum = 0.0;
     float hitWeightAccum = 0.0;
 
+    g_cloudSunPattern = CloudRotateDrift(sunDir, sinD, cosD);
     float baseStep = max(totalLen / (float)maxSteps, 20.0);
     // Static 64x64 toroidal Ulichney Void-and-Cluster blue-noise dither (stage-scoped t85):
     // Combined with 26..55 m distance-adaptive near stepping and sky-only 5-tap cross-bilateral smoothing,
@@ -541,7 +542,12 @@ CloudMarchOut ps_main(WeatherFullscreenVsOut inp)
                     }
                     // Slightly softer orbital self-extinction (0.92x) keeps sunlit satellite cloud tops crisp luminous
                     // snow-white instead of dull grey-beige or muddy dark maroon at the terminator.
-                    float effSunTau = sunTau * lerp(1.0, 0.92, orbitView);
+                    // the relief's own shade: a fold turned from the sun is a few optical depths deeper than its neighbour
+                    float effSunTau = sunTau * lerp(1.0, 0.92, orbitView) + max(g_cloudBump * 8.0 * smoothstep(0.04, 0.45, dens), -0.6 * sunTau);      // (a rim has no far side to be in the shade of)
+                    // under a storm the sun has already crossed kilometres of anvil and deck that the short taps do not reach: thin places in the base
+                    // are a little lighter, not lamps (its top stands in the sun)
+                    effSunTau = max(effSunTau, 3.4 * stormDark * (1.0 - smoothstep(0.30, 0.62, hFrac)));
+                    effSunTau = max(effSunTau, 0.0);
 
                     // 4-octave energy-conserving multi-scattering (Nubis / Wrenninge) with strong sun-to-shadow dynamic range
                     float powderMix = saturate(0.5 - 0.5 * cosTheta) * 0.78 + 0.22;
@@ -562,14 +568,14 @@ CloudMarchOut ps_main(WeatherFullscreenVsOut inp)
                             term *= powder0;
                         msEnergy += term;
                         octA *= 0.48;
-                        octB *= 0.48;
+                        octB *= 0.45;
                         octC *= 0.50;
                     }
                     // Dedicated silver/golden-lining rim near the sun while thick cloud cores drop into crisp shadows
                     // Softened exponent at grazing sunset prevents twilight edge strobing across 4-frame checkerboard.
                     float rimExp = lerp(1.35, 1.05, sunsetWeight);
                     float rimGlow = exp(-effSunTau * rimExp) * pow(saturate(cosTheta), 10.0) * 1.75;
-                    float scatterNorm = min(12.5663706 * msEnergy + rimGlow, 5.8);
+                    float scatterNorm = min(13.8 * msEnergy + rimGlow, 6.0);
 
                     float3 directSun = effectiveSunIrr * (dayFactor * scatterNorm);
 
@@ -578,12 +584,12 @@ CloudMarchOut ps_main(WeatherFullscreenVsOut inp)
                     float orbitNightAtten = lerp(1.0, lerp(0.16, 1.0, smoothstep(-0.18, 0.10, sunElev)), orbitView);
                     float3 skyAmb = lerp(
                         float3(0.007, 0.011, 0.022) * orbitNightAtten,
-                        daySkyCol * (sunLuma * lerp(0.24, 0.29, orbitView) * seAmbFactor),
+                        daySkyCol * (sunLuma * lerp(0.30, 0.29, orbitView) * seAmbFactor),
                         dayFactor);
-                    float3 dayGroundCol = lerp(float3(0.18, 0.28, 0.42), float3(0.34, 0.24, 0.22), sunsetWeight * 0.55);
+                    float3 dayGroundCol = lerp(float3(0.21, 0.35, 0.52), float3(0.36, 0.25, 0.24), sunsetWeight * 0.55);
                     float3 groundBounce = lerp(
                         float3(0.004, 0.006, 0.010) * orbitNightAtten,
-                        dayGroundCol * (sunLuma * 0.15 * seAmbFactor),
+                        dayGroundCol * (sunLuma * 0.17 * seAmbFactor),
                         dayFactor);
                     // (attenuated from orbit looking down; sunsetWeight^2 keeps mid-afternoon bases crisp blue-white while true sunsets glow gold)
                     float3 warmUnderGlow = float3(1.0, 0.48, 0.18)
@@ -598,7 +604,7 @@ CloudMarchOut ps_main(WeatherFullscreenVsOut inp)
                                    * exp(-effSunTau * 0.5)
                                    * lerp(1.0, 0.14, orbitView);
                     float3 ambient = lerp(groundBounce, skyAmb, saturate(hFrac * 0.78 + 0.22))
-                                   * (0.56 + 0.44 * exp(-effSunTau * 0.35))
+                                   * (0.56 + 0.44 * exp(-effSunTau * 0.35)) * (1.0 - 0.42 * g_cloudCrevice * smoothstep(0.02, 0.30, dens))
                                    + warmUnderGlow
                                    + moonRim;
 
@@ -695,7 +701,7 @@ CloudMarchOut ps_main(WeatherFullscreenVsOut inp)
     // smoothly rolled off across rAnvil..rAnvil*1.15 so climbs never pop from 0.55 to 0.0 in one frame.
     if (opacity > 1e-4 && camDistFromCtr < rAnvil * 1.15)
     {
-        float aerialFade = smoothstep(10000.0, 55000.0, meanHitDist) * 0.55
+        float aerialFade = smoothstep(9000.0, 50000.0, meanHitDist) * 0.66
                          * (1.0 - smoothstep(rAnvil, rAnvil * 1.15, camDistFromCtr));
         float camSunElev = dot(planetUp, sunDir);
         float camDay = smoothstep(-0.14, 0.22, camSunElev);

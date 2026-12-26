@@ -153,15 +153,7 @@ namespace Revale.Weather
             }
 
             string dllDir = Path.GetDirectoryName(typeof(Plugin).Assembly.Location) ?? string.Empty;
-            string assetRoot;
-            if (!string.IsNullOrEmpty(_pulsarAssetRoot) && Directory.Exists(_pulsarAssetRoot))
-                assetRoot = _pulsarAssetRoot;
-            else
-            {
-                assetRoot = Path.Combine(dllDir, "RevWeather");
-                if (!Directory.Exists(assetRoot))
-                    assetRoot = dllDir;
-            }
+            string assetRoot = ResolveAssetRoot(_pulsarAssetRoot, dllDir);
 
             Log("Init v" + PluginVersion + " (assetRoot=" + assetRoot + ", quality=" + _config.Quality + ", gpuCutoff=" + (_config.EnableGpuSafetyCutoff ? "ON" : "OFF") + ")");
 
@@ -191,6 +183,22 @@ namespace Revale.Weather
 
             _scheduler = new SynopticWeatherScheduler(_config, storageDir, Log);
             _scheduler.IsServerConfirmed = () => LightOpticsHooks.HasServerLimitsOverride;
+        }
+
+        /// <summary>Prefer a candidate containing the asset payload, including loose-DLL layouts.</summary>
+        internal static string ResolveAssetRoot(string pulsarFolder, string dllDir)
+        {
+            foreach (string root in new[] { pulsarFolder, dllDir })
+            {
+                if (string.IsNullOrEmpty(root)) continue;
+                foreach (string dir in new[] { root, Path.Combine(root, "RevWeather"), Path.Combine(root, "RevaleWeather") })
+                    if (File.Exists(Path.Combine(dir, "assets", "WeatherMacroLUT.bin"))) return dir;
+            }
+
+            if (!string.IsNullOrEmpty(pulsarFolder) && Directory.Exists(pulsarFolder))
+                return pulsarFolder;
+            string nested = Path.Combine(dllDir, "RevWeather");
+            return Directory.Exists(nested) ? nested : dllDir;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

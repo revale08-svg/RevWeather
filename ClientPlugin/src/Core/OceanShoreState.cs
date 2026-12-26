@@ -33,6 +33,16 @@ namespace Revale.Weather
         public const float ShoreDrawRangeM = 220f;
         public const float MaxWetBandM = 4.5f;
 
+        /// <summary>How long the last good row stands in for a late one (s).</summary>
+        public const double ShoreHoldSeconds = 2.0;
+
+        /// <summary>Game-free: the swash phase dt seconds after a held row (0..1).</summary>
+        public static float AdvancePhase01(float phase01, float omega, double dtSec)
+        {
+            double p = phase01 + omega * dtSec / (2.0 * Math.PI);
+            return (float)(p - Math.Floor(p));
+        }
+
         const int AmpSteps = 63;
         const int SeaSteps = 63;
         const int PhaseSteps = 63;

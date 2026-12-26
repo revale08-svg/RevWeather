@@ -144,6 +144,35 @@ void DecodeShoreParamsEx(out float ampM, out float sea01, out bool stencilOn, ou
     swashPhase01 = (float)((code >> 14) & 63u) * (1.0 / 63.0);
 }
 
+// 2026-12-26 WET THINGS SPARKLED: a wet coat is a near mirror (gloss 0.9 and up) laid over a normal that turns within a pixel or two, on ripples far
+// down a beach, on leaves, on armour edges. A one-pixel highlight lands on another pixel every frame, and no edge filter sees it. The turn of the
+// normal over the neighbours is roughness this pixel cannot show: it goes into the lobe (Kaplanyan et al. 2016; Tokuyoshi and Kaplanyan 2019).
+// Neighbours across a depth edge are another surface and do not count. A flat puddle or a smooth hull keeps its mirror.
+float WeatherFilteredGloss(int2 xy, float2 encN, float hwDepth, float gloss, float glossBefore)
+{
+    if (gloss <= glossBefore + 0.02 || gloss < 0.35)
+        return gloss;
+    float3 n0 = UnpackNormalSafe(encN);
+    float var = 0.0, cnt = 0.0;
+    [unroll]
+    for (int k = 0; k < 4; k++)
+    {
+        int2 q = xy + int2(k == 0 ? 1 : (k == 1 ? -1 : 0), k == 2 ? 1 : (k == 3 ? -1 : 0));
+        float dq = DepthSrc.Load(int3(q, 0));
+        if (abs(dq - hwDepth) > 0.04 * hwDepth)
+            continue;
+        float3 nq = UnpackNormalSafe(GBuffer1Src.Load(int3(q, 0)).xy), dn = nq - n0;
+        float same = smoothstep(0.05, 0.30, dot(nq, n0));     // the next face round an armour edge is not roughness of this one
+        var += dot(dn, dn) * same;
+        cnt += same;
+    }
+    if (cnt < 0.5)
+        return gloss;
+    float rough = 1.0 - gloss, a2 = rough * rough;
+    a2 = sqrt(saturate(a2 * a2 + min(0.5 * var / cnt, 0.18)));
+    return max(min(gloss, 1.0 - sqrt(a2)), glossBefore);
+}
+
 // shoreDarkenMul: final albedo multiplier (already weighted, 1 = untouched); shoreTargetGloss: gloss at full weight;
 // shoreWetWeight: 0..1 coverage. Rejects deep seabed, seaH > MaxWetBand, depth >= ShoreDrawRange and overhangs.
 void ComputeShoreWetness(float3 posCamRel, float3 Nworld, float3 surfaceUp, float2 worldUV, float depth,
@@ -156,7 +185,19 @@ void ComputeShoreWetness(float3 posCamRel, float3 Nworld, float3 surfaceUp, floa
 
     if (waterR <= 1.0 || ws_planetCtr.w <= 0.5)
         return;
-    float seaH = length(posCamRel - ws_planetCtr.xyz) - waterR;
+    float3 toP = posCamRel - ws_planetCtr.xyz;
+    float rP = length(toP);
+    float seaH = rP - waterR;
+    // The same height without the planet's radius in it. At 52 km a float steps by 4 mm and the step changes with every move of the camera,
+    // which on a flat beach walks the wet line up and down by a hand. Camera height (packed in double) + the pixel's rise over it.
+    if (ws_roofE1.w > 100.0)
+    {
+        float rC = length(ws_planetCtr.xyz);
+        float rise = (dot(posCamRel, posCamRel) - 2.0 * dot(posCamRel, ws_planetCtr.xyz)) / max(rP + rC, 1.0);
+        float fineH = ws_upAlt.w + (ws_roofE1.w - waterR) + rise;
+        if (abs(fineH - seaH) < 0.25)
+            seaH = fineH;
+    }
     if (seaH < -SHORE_MAX_TROUGH || seaH > SHORE_MAX_BAND || depth >= SHORE_DRAW_RANGE)
         return;
 
@@ -177,8 +218,11 @@ void ComputeShoreWetness(float3 posCamRel, float3 Nworld, float3 surfaceUp, floa
     float troughDepth = clamp(max(ampM * 1.35, 0.90), 0.90, SHORE_MAX_TROUGH);
     float subFade = smoothstep(-troughDepth, -troughDepth * 0.45, seaH);
 
-    // Beach swash run-up 0.30..0.90 m; cliff splash / surge 1.0..2.5 m
-    float reach = lerp(lerp(0.30, 0.90, energy), lerp(1.0, 2.5, energy), cliff);
+    // A beach is wet as far as its waves run: Tidewright's sheet climbs 0.06..0.16 m in an ordinary sea and about 0.4 m in a storm. A straight
+    // 0.30..0.90 m stood metres past the last wave on flat sand. Capillary rise adds a few centimetres. Cliff splash / surge 1.0..2.5 m.
+    // Without Tidewright's live waves (no swash phase) there is no run-up to match: the wind's own 0.30..0.90 m, as before.
+    float beachReach = hasSwashPh ? lerp(0.10, 0.90, pow(energy, 2.4)) : lerp(0.30, 0.90, energy);
+    float reach = lerp(beachReach, lerp(1.0, 2.5, energy), cliff);
     reach *= (1.0 + (1.0 - ao) * 0.30); // G-buffer rock-crevice wicking
 
     // World-anchored, footprint-faded breakup (horizontal via worldUV, vertical via seaH): never a flat painted stripe.
@@ -210,20 +254,27 @@ void ComputeShoreWetness(float3 posCamRel, float3 Nworld, float3 surfaceUp, floa
 
     // Lower saturated swash zone: ~4 s wave cycle moves its upper limit; sheen is strongest right after the wash.
     // Phase-locked to Tidewright's coastal wave solver when available (bit13=1); bit-identical fallback otherwise.
+    // The sand's own noise no longer shifts the phase: it made patches of the beach shine and go dull on their own.
     float ph = hasSwashPh
-        ? frac(swashPh01 + nMacro * 0.35 + nMed * 0.15)
+        ? swashPh01
         : frac(ws_solid.w * 0.25 + nMacro * 0.55 + nMed * 0.22);
     float wash = 0.5 + 0.5 * cos(6.2831853 * ph);
-    float swashLimit = lerp(0.28, 0.58, wash);
+    // A wave comes every few seconds and sand drains in minutes: the band the waves reach stays soaked, and only its edge breathes.
+    float swashLimit = hasSwashPh ? lerp(0.52, 0.60, wash) : lerp(0.28, 0.58, wash);
     float swash = 1.0 - smoothstep(swashLimit - 0.10, swashLimit + 0.10, h01);
 
     float porosity = saturate((1.0 - metalness) * (1.0 - 0.75 * gloss));
     // Upper damp capillary fringe: porosity-driven darkening, minimal gloss (wet matte sand / basalt)
     float dampDark = 1.0 - 0.35 * damp * porosity * porosity;
     float upperGloss = saturate(gloss + 0.08 * damp * porosity);
-    // Lower swash: strong porosity darkening + liquid sheen (>= 0.82, up to 0.93 straight after the wash)
-    float swashDark = 1.0 - swash * 0.45 * porosity;
-    float lowerGloss = max(gloss, lerp(0.82, 0.93, wash));
+    // Lower swash + Fluid Flux 2.0 receding wet-sand mirror: ~8 s exponential drying gloss film after the swash peak
+    // One smooth swing a wave (0.72..1), so nothing pops as the phase wraps; 0 when no swash phase is active.
+    float dry = hasSwashPh ? 0.72 + 0.28 * wash : 0.0;
+    float film = dry * (1.0 - smoothstep(0.55, 0.95, h01)) * (1.0 - cliff);
+    swash = max(swash, film);
+    // Saturated sand: the pores are full, so the grains sit in water and the band is both darker and a mirror (Lekner & Dorf 1988)
+    float swashDark = 1.0 - swash * 0.56 * porosity;
+    float lowerGloss = max(gloss, lerp(0.90, 0.97, max(wash, film)));
 
     float rawMul = dampDark * swashDark;
     shoreDarkenMul = lerp(1.0, rawMul, weight);
@@ -754,6 +805,7 @@ MrtOut __pixel_shader(WeatherFullscreenVsOut inp)
     float3 outNView = WeatherWorldNormalToView(outN);
     res.gb0 = float4(saturate(outColor), gb0.a);
     res.gb1 = float4(PackNormalSafe(outNView), saturate(ao), gb1.w);
+    outGloss = WeatherFilteredGloss(xy, gb1.xy, hwDepth, outGloss, gloss);
     res.gb2 = float4(saturate(outMetal), saturate(outGloss), saturate(emissive), gb2.w);
     return res;
 }
@@ -829,7 +881,7 @@ ShoreMrtOut ShoreOnlyPS(WeatherFullscreenVsOut inp)
 
     float m = lerp(1.0, darkenMul, coatAllowed);
     o.gb0Mul = float4(m, m, m, 1.0);
-    o.gb2Gloss = float4(0.0, saturate(lerp(gb2.y, targetGloss, wetWeight)), 0.0, 0.0);
+    o.gb2Gloss = float4(0.0, saturate(WeatherFilteredGloss(xy, gb1.xy, hwDepth, lerp(gb2.y, targetGloss, wetWeight), gb2.y)), 0.0, 0.0);
     return o;
 }
 
@@ -959,6 +1011,7 @@ MrtOut ImprintOnlyPS(WeatherFullscreenVsOut inp)
     float3 outNView = WeatherWorldNormalToView(outN);
     res.gb0 = float4(saturate(outColor), gb0.a);
     res.gb1 = float4(PackNormalSafe(outNView), saturate(outAo), gb1.w);
+    outGloss = WeatherFilteredGloss(xy, gb1.xy, hwDepth, outGloss, gb2.y);
     res.gb2 = float4(saturate(outMetal), saturate(outGloss), saturate(outEmissive), gb2.w);
     return res;
 }
