@@ -657,27 +657,30 @@ namespace Revale.Weather
             }
         }
 
-        public int Clear(string planetFilter = null)
+        public int Clear(string planetFilter = null, string worldId = null)
         {
             lock (_lock)
             {
-                if (string.IsNullOrWhiteSpace(planetFilter))
-                {
-                    int all = _events.Count;
-                    _events.Clear();
-                    return all;
-                }
-
-                string filter = planetFilter.Trim();
+                string filter = string.IsNullOrWhiteSpace(planetFilter) ? null : planetFilter.Trim();
+                bool filterWorld = !string.IsNullOrEmpty(worldId);
                 int removed = 0;
                 for (int i = _events.Count - 1; i >= 0; i--)
                 {
-                    string pn = _events[i].PlanetName ?? string.Empty;
-                    if (SynopticWeatherPlanner.MatchesPlanetIdentifierSymmetric(pn, filter))
+                    ScheduledWeatherEvent ev = _events[i];
+                    if (filterWorld
+                        && !string.IsNullOrEmpty(ev.WorldId)
+                        && !string.Equals(ev.WorldId, worldId, StringComparison.OrdinalIgnoreCase))
                     {
-                        _events.RemoveAt(i);
-                        removed++;
+                        continue;
                     }
+                    if (filter != null
+                        && !SynopticWeatherPlanner.MatchesPlanetIdentifierSymmetric(ev.PlanetName ?? string.Empty, filter))
+                    {
+                        continue;
+                    }
+
+                    _events.RemoveAt(i);
+                    removed++;
                 }
                 return removed;
             }

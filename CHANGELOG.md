@@ -42,8 +42,15 @@
 
 All notable features, improvements, and bug fixes for this plugin are recorded here in reverse-chronological order.
 
-## [0.5.29] — 2026-12-26
 
+## [Unreleased] — 2026-12-27
+
+### PR #530 re-review fixes (2026-12-27)
+
+- Restored Distance slider sync and server-gated extended light-radius bounds; clear manual weather previews on unload; preserve vanilla storm fog on multiplayer clients below full density; scope schedule clears to the current world; fixed the release manifest copy path and mojibake text.
+
+
+## [0.5.29] — 2026-12-26
 ### Added & Improved (Synced from Discoverse rc3–rc7 + Independent Review)
 - **Volumetric clouds, sea reflection parity, and wet-surface gloss (`CloudCommon.hlsli`, `VolumetricClouds.hlsl`, `VolumetricCloudsComposite.hlsl`, `CloudWeatherMap.hlsl`, `SkyCloudOcta.hlsl`, `WeatherCoat.hlsl`):**
   - Upgraded cloud silhouettes (flat bases, domed billows read at two scales, scrap culling, `CloudStreetField` cumulus rows replacing stretched wind ribbons), crevice/relief shading, matched sea reflections in `CloudWeatherMap`/`SkyCloudOcta`, fold-shaped lightning glow, and `WeatherFilteredGloss` normal-spread sparkle filtering. `WorldGlassWeather.hlsli` untouched.

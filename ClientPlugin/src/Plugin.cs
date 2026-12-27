@@ -225,7 +225,7 @@ namespace Revale.Weather
             bool busOk = RenderBus.Init(SharedGpuResources.Owner, Log);
             if (!busOk)
             {
-                Log("RevRenderBus failed to initialize â€” GPU passes will remain inactive and vanilla weather stays active.");
+                Log("RevRenderBus failed to initialize - GPU passes will remain inactive and vanilla weather stays active.");
             }
 
             _shared = new SharedGpuResources(assetRoot, Log, Path.Combine(_storageDir, "ShaderCache"));
@@ -839,6 +839,7 @@ namespace Revale.Weather
             }
             if (_aeroPass != null) _aeroPass.ResetSession();
             if (_sphereReader != null) _sphereReader.Reset();
+            _driver.ClearOverride();
             _driver.ResetAccumulation();
             if (_audio != null) _audio.Clear();
 
@@ -940,8 +941,8 @@ namespace Revale.Weather
             // ApplyCurrentWeatherPostfix yields atomically whenever IMyWeatherEffects.Fog*Override is active
             // (Tidewright/Hydro underwater optical fog & DryRoom.Glass), avoiding waterline double-fog pop
             // and keeping vanilla storm fog out of submerged dry submarine hulls.
-            // Never suppress vanilla storm fog when FogDensityScale is near zero (preserves MP visibility parity).
-            bool fogScaleVisible = _config.FogDensityScale >= 0.05f;
+            // Keep vanilla storm fog on MP clients unless the configured density is fully opaque.
+            bool fogScaleVisible = Sync.IsServer || _config.FogDensityScale >= 1.0f;
             VanillaWeatherSuppression.SuppressFog = installed && busAfterTransActive && _config.EnableFog && fogHealthy && !combinedTripped && activeWeatherFogAtCam && fogScaleVisible;
             AeroWindBridge.SetSuppressPlasmaVisuals(
                 busAfterTransActive && _config.EnableReentryPlasma && _aeroPass != null && _aeroPass.IsHealthy && !_isDedicated,
@@ -987,7 +988,7 @@ namespace Revale.Weather
                 && imprintHooksReady
                 && coatingHealthy
                 && (_config.EnableImprints || _config.EnableBattleWear || _config.EnableKickDust);
-            // v0.5.2: NEVER suppress vanilla footprints/tire tracks â€” enhance native MyScreenDecals instead!
+            // v0.5.2: NEVER suppress vanilla footprints/tire tracks - enhance native MyScreenDecals instead!
             ImprintSuppressionHooks.SuppressVanillaTrails = false;
             ImprintSuppressionHooks.EnhanceVanillaTrails = ImprintSuppressionHooks.IsInstalled
                 && ImprintSuppressionHooks.ScreenDecalsHooked
@@ -997,7 +998,7 @@ namespace Revale.Weather
                     busBeforeLightingActive,
                     _config.EnableImprints,
                     // v0.5.5: native stencil trail/footprint enhancement (MyScreenDecals) does NOT
-                    // require GridWearPass (scorch/battlewear) to be healthy â€” decouple them!
+                    // require GridWearPass (scorch/battlewear) to be healthy - decouple them!
                     imprintsHealthy: ImprintSuppressionHooks.ScreenDecalsHooked,
                     combinedTripped: combinedTripped);
             ImprintSuppressionHooks.SuppressVanillaKickDust = imprintHooksReady && coatingHealthy && ImprintSuppressionHooks.ShouldSuppressVanillaKickDust(

@@ -1496,6 +1496,10 @@ namespace Revale.Weather
                         _internalSyncDepth--;
                     }
                 }
+                else
+                {
+                    LightOpticsSync.NotifyLocalEdit(b, clamped);
+                }
             };
             distanceSlider.Writer = delegate(TBlock b, StringBuilder result)
             {
@@ -1914,7 +1918,8 @@ namespace Revale.Weather
                 float defMax = meta.OriginalReflectorRadiusBounds.Max;
                 float defDefault = meta.OriginalReflectorRadiusBounds.Default;
                 float maxOpt = cfg != null ? cfg.MaxSpotlightDistanceMeters : EffectiveMaxSpotDistance;
-                float targetMax = enabled
+                bool allowExtendedRadius = Sync.IsServer || _hasServerOverride;
+                float targetMax = enabled && allowExtendedRadius
                     ? LightOpticsModel.ComputeSliderMaxDistance(defMax, maxOpt)
                     : defMax;
                 float safeMax = Math.Max(defMin, targetMax);
@@ -1931,7 +1936,8 @@ namespace Revale.Weather
                 float defMax = meta.OriginalRadiusBounds.Max;
                 float defDefault = meta.OriginalRadiusBounds.Default;
                 float maxInt = cfg != null ? cfg.MaxLargeInteriorLightRadius : EffectiveMaxLargeInteriorRadius;
-                float targetMax = enabled
+                bool allowExtendedRadius = Sync.IsServer || _hasServerOverride;
+                float targetMax = enabled && allowExtendedRadius
                     ? LightOpticsModel.ComputeInteriorRadiusMax(meta.IsLargeGrid, defMax, maxInt)
                     : defMax;
                 float safeMax = Math.Max(defMin, targetMax);

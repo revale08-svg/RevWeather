@@ -105,7 +105,7 @@ namespace Revale.Weather.Torch
 
             _lastTickSec = _clock.Elapsed.TotalSeconds;
             Log.Info(
-                "RevaleWeather-Torch v{0} initialized (headless server â€” visuals/RevRenderBus stay client-side). Storage={1}, Synoptic={2}, AeroBridge={3}, PublicForecast={4}, LightOptics={5}, ServerHooks={6}, LightOpticsHooks={7}",
+                "RevaleWeather-Torch v{0} initialized (headless server - visuals/RevRenderBus stay client-side). Storage={1}, Synoptic={2}, AeroBridge={3}, PublicForecast={4}, LightOptics={5}, ServerHooks={6}, LightOpticsHooks={7}",
                 PluginVersion,
                 _storageDir,
                 _config.EnableSynopticScheduler ? "ON" : "OFF",

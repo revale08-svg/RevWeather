@@ -14,7 +14,7 @@ try {
     if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
     New-Item -ItemType Directory -Force -Path "$stage\assets\Audio","$stage\shaders" | Out-Null
     Copy-Item "ClientPlugin\bin\client\net48\RevWeather.dll" $stage -Force
-    Copy-Item "RevWeather.xml" $stage -Force
+    Copy-Item "PluginHub\RevWeather.xml" $stage -Force
     Copy-Item "README.md" $stage -Force
     Copy-Item "THIRD-PARTY-NOTICES.md" $stage -Force
     Copy-Item "ClientPlugin\assets\*.bin" "$stage\assets\" -Force

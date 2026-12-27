@@ -14,9 +14,9 @@
   </DependencyIds>
   <Asset Name="AssetFolder" Path="ClientPlugin/" />
   <Tooltip>Modern DX11 weather &amp; atmosphere overhaul: 3D volumetric clouds, HDR sun/godrays, Aurora Borealis (MIT port of se-aurora), rain/snow coatings, shelter-aware fog, lightning, glass/visor drops, sonic booms, and volumetric ship spotlights.</Tooltip>
-  <Description>[FIRST DRAFT / EARLY PUBLIC RELEASE — expect rough edges, occasional bugs, and breaking changes; back up your saves before testing.]
+  <Description>[FIRST DRAFT / EARLY PUBLIC RELEASE - expect rough edges, occasional bugs, and breaking changes; back up your saves before testing.]
 
-Rev Weather — Unified DX11 weather, atmosphere, and lighting overhaul for Space Engineers 1 (Pulsar client + optional Torch server companion).
+Rev Weather - Unified DX11 weather, atmosphere, and lighting overhaul for Space Engineers 1 (Pulsar client + optional Torch server companion).
 
 Requires Rev RenderBus (enabled automatically via DependencyIds).
 

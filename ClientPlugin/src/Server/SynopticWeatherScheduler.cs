@@ -1136,7 +1136,7 @@ namespace Revale.Weather
         bool HandleScheduleClear(string[] args, out string reply)
         {
             string filter = args.Length >= 2 ? args[1] : null;
-            int removed = _scheduleStore.Clear(filter);
+            int removed = _scheduleStore.Clear(filter, ResolveCurrentWorldId());
             if (removed > 0 && !string.IsNullOrEmpty(_schedulePath))
                 _scheduleStore.Save(_schedulePath, _log);
 
