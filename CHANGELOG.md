@@ -43,7 +43,13 @@
 All notable features, improvements, and bug fixes for this plugin are recorded here in reverse-chronological order.
 
 
-## [Unreleased] — 2026-12-27
+## [Unreleased] — 2026-12-28
+
+### Pulsar v2.5.0 Harmony V3 + Interim (`.NET 10`) support (2026-12-28)
+- **Manifest (`PluginHub/RevWeather.xml`):** Updated `<Runtimes>` from `CLR` to `CLR;CoreCLR` so PluginHub lists Rev Weather on both Pulsar Legacy (`.NET Framework 4.8`) and Pulsar Interim (`.NET 10`).
+- **Imprint suppression (`ClientPlugin/src/Imprints/ImprintSuppressionHooks.cs`):** Replaced the direct Harmony patch on `MyScreenDecals.PrepareMaterialBatches` (which threw `MissingMethodException` on `net48` Harmony `3.0.0-rc.11` due to `MyActor.get_WorldMatrix()` `modreq(InAttribute)`) with a stack-identical transpiler (`ScreenDecalRenderTranspiler`) on its sole zero-`modreq` caller `MyScreenDecals.Render`, invoking the original method via compiled Expression delegate followed by `ScreenDecalPrepareBatchesPostfix`.
+- **Spotlight optics (`ClientPlugin/src/Rendering/LightOpticsRenderHooks.cs`):** Replaced the direct Harmony patch on `MyShadows.PrepareSpotlights` (`IMyActor.get_WorldMatrix()` `modreq(InAttribute)`) with a stack-identical transpiler (`PrepareQueriesTranspiler`) on its sole zero-`modreq` caller `MyShadows.PrepareQueries`, composing cleanly outside `RevEngineBoost`'s `SpotShadowCacheModule` when co-installed.
+- **Verification:** Client + Torch Release `0w/0e`; live verified on both Pulsar v2.5.0 Legacy (`CLR`) and Interim (`.NET 10` `CoreCLR`) with `ScreenDecals batches=True`, `LightOptics 5/5`, and `0` errors.
 
 ### PR #530 re-review fixes (2026-12-27)
 

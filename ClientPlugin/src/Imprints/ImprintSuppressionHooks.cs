@@ -235,6 +235,7 @@ namespace Revale.Weather
         static MethodInfo _sdAddDecal;
         static MethodInfo _sdPreprocess;
         static MethodInfo _sdPrepareBatches;
+        static MethodInfo _sdRender;
         static MethodInfo _sdRenderGbuffer;
         static MethodInfo _sdClearDecals;
         static MethodInfo _sdOnSessionEnd;
@@ -262,6 +263,7 @@ namespace Revale.Weather
         // Compiled delegates for render-thread use
         static Action<uint, bool> _removeDecalDelegate;
         static Func<uint, bool> _nodeMapTrailsContains;
+        static Action<object, object, uint> _invokePrepareBatchesDelegate;
         static Action<object, Func<uint, float>> _scaleJobsFadeDelegate;
         static Action<object, TrailBatchCapture> _captureTrailJobsDelegate;
         static ResolveTrailSrvsDel _resolveTrailSrvsDelegate;
@@ -450,8 +452,8 @@ namespace Revale.Weather
                         preprocOk = TryPatch(h, _sdPreprocess, self.GetMethod(nameof(ScreenDecalPreprocessPrefix), stat), null, null, null, "MyScreenDecals.Preprocess");
 
                     bool batchOk = false;
-                    if (_sdPrepareBatches != null)
-                        batchOk = TryPatch(h, _sdPrepareBatches, null, self.GetMethod(nameof(ScreenDecalPrepareBatchesPostfix), stat), null, null, "MyScreenDecals.PrepareMaterialBatches");
+                    if (_sdRender != null && _sdPrepareBatches != null && _invokePrepareBatchesDelegate != null)
+                        batchOk = TryPatch(h, _sdRender, null, null, self.GetMethod(nameof(ScreenDecalRenderTranspiler), stat), null, "MyScreenDecals.Render->PrepareMaterialBatches");
 
                     bool renderGbufOk = false;
                     if (_sdRenderGbuffer != null)
@@ -716,12 +718,49 @@ namespace Revale.Weather
 
             // PrepareMaterialBatches(MyRenderContext rc, List<MyScreenDecal> decals, uint sinceStartTs) - private
             // We need the actual inner List type. MyScreenDecal is private nested.
+            // Also resolve MyScreenDecals.Render(MyRenderContext, IRtvTexture, ISrvBindable, bool) (zero modreq)
+            // so we intercept PrepareMaterialBatches from its sole caller without Harmony 3 re-emitting
+            // PrepareMaterialBatches IL (which calls MyActor.get_WorldMatrix() modreq(InAttribute) and faults on net48).
             Type screenDecalInner = _screenDecalsType.GetNestedType("MyScreenDecal", BindingFlags.NonPublic);
             if (rcType != null && screenDecalInner != null)
             {
                 Type listDecalType = typeof(List<>).MakeGenericType(screenDecalInner);
                 _sdPrepareBatches = _screenDecalsType.GetMethod("PrepareMaterialBatches", stat | BindingFlags.Public | BindingFlags.NonPublic, null,
                     new[] { rcType, listDecalType, typeof(uint) }, null);
+
+                MethodInfo[] allDecalMethods = _screenDecalsType.GetMethods(stat | BindingFlags.Public | BindingFlags.NonPublic);
+                for (int i = 0; i < allDecalMethods.Length; i++)
+                {
+                    MethodInfo candidate = allDecalMethods[i];
+                    if (candidate.Name != "Render") continue;
+                    ParameterInfo[] cp = candidate.GetParameters();
+                    if (cp.Length == 4 && cp[0].ParameterType == rcType && cp[3].ParameterType == typeof(bool))
+                    {
+                        _sdRender = candidate;
+                        break;
+                    }
+                }
+
+                if (_sdPrepareBatches != null)
+                {
+                    try
+                    {
+                        ParameterExpression pRc = Expression.Parameter(typeof(object), "rc");
+                        ParameterExpression pDecals = Expression.Parameter(typeof(object), "decals");
+                        ParameterExpression pTs = Expression.Parameter(typeof(uint), "ts");
+                        _invokePrepareBatchesDelegate = Expression.Lambda<Action<object, object, uint>>(
+                            Expression.Call(
+                                _sdPrepareBatches,
+                                Expression.Convert(pRc, rcType),
+                                Expression.Convert(pDecals, listDecalType),
+                                pTs),
+                            pRc, pDecals, pTs).Compile();
+                    }
+                    catch (Exception ex)
+                    {
+                        Log("[ImprintSuppressionHooks] prepareBatches invoke delegate compile failed: " + ex.Message);
+                    }
+                }
             }
 
             _sdClearDecals = _screenDecalsType.GetMethod("ClearDecals", stat | BindingFlags.Public | BindingFlags.NonPublic, null, Type.EmptyTypes, null);
@@ -2871,6 +2910,52 @@ namespace Revale.Weather
             catch
             {
             }
+        }
+
+        static IEnumerable<CodeInstruction> ScreenDecalRenderTranspiler(IEnumerable<CodeInstruction> instructions)
+        {
+            var list = new List<CodeInstruction>(instructions);
+            MethodInfo target = _sdPrepareBatches;
+            MethodInfo trampoline = typeof(ImprintSuppressionHooks).GetMethod(
+                nameof(ScreenDecalPrepareBatchesTrampoline),
+                BindingFlags.Static | BindingFlags.Public);
+
+            if (target == null || trampoline == null || _invokePrepareBatchesDelegate == null)
+            {
+                Log("[ImprintSuppressionHooks] ScreenDecalRenderTranspiler: prerequisites missing; leaving vanilla IL intact.");
+                return list;
+            }
+
+            int matchIdx = -1;
+            int matchCount = 0;
+            for (int i = 0; i < list.Count; i++)
+            {
+                CodeInstruction ci = list[i];
+                if ((ci.opcode == OpCodes.Call || ci.opcode == OpCodes.Callvirt)
+                    && ci.operand is MethodInfo mi && mi == target)
+                {
+                    matchIdx = i;
+                    matchCount++;
+                }
+            }
+
+            if (matchCount != 1 || matchIdx < 0)
+            {
+                Log("[ImprintSuppressionHooks] ScreenDecalRenderTranspiler: expected 1 PrepareMaterialBatches call, found " + matchCount + "; leaving vanilla IL intact.");
+                return list;
+            }
+
+            list[matchIdx].opcode = OpCodes.Call;
+            list[matchIdx].operand = trampoline;
+            return list;
+        }
+
+        public static void ScreenDecalPrepareBatchesTrampoline(object rc, object decals, uint sinceStartTs)
+        {
+            Action<object, object, uint> orig = _invokePrepareBatchesDelegate;
+            if (orig != null)
+                orig(rc, decals, sinceStartTs);
+            ScreenDecalPrepareBatchesPostfix(rc, decals, sinceStartTs);
         }
 
         static void ScreenDecalPrepareBatchesPostfix(object rc, object decals, uint sinceStartTs)

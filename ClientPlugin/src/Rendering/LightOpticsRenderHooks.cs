@@ -121,6 +121,8 @@ namespace Revale.Weather
         private static Type _r11LightCompType;
         private static Type _lightsRenderingType;
         private static Type _shadowsType;
+        private static MethodInfo _prepareSpotlightsMethod;
+        private static Action<object> _invokeOriginalPrepareSpotlights;
 
         // Compiled zero-allocation Expression delegates for MyLightComponent
         private static Action<object, int> _setViewProjectionIndex;
@@ -251,17 +253,31 @@ namespace Revale.Weather
                     Log("[LightOpticsRenderHooks] VRage.Render11.LightingStage.MyLightsRendering type not found.");
                 }
 
-                // 4. VRageRender.MyShadows.PrepareSpotlights Prefix
+                // 4. VRageRender.MyShadows.PrepareQueries Transpiler -> PrepareSpotlightsTrampoline
+                // Intercepts the sole call to PrepareSpotlights() inside PrepareQueries(MyRenderContext)
+                // (zero modreq) so Harmony 3 on .NET Framework 4.8 does not fail re-emitting
+                // PrepareSpotlights() IL (which calls IMyActor.get_WorldMatrix() modreq(InAttribute)).
                 if (_shadowsType != null && _shadowDelegatesReady)
                 {
-                    MethodInfo prepareSpotlights = _shadowsType.GetMethod("PrepareSpotlights", instAll, null, Type.EmptyTypes, null);
+                    _prepareSpotlightsMethod = _shadowsType.GetMethod("PrepareSpotlights", instAll, null, Type.EmptyTypes, null);
+                    MethodInfo prepareQueries = null;
+                    MethodInfo[] shadowMethods = _shadowsType.GetMethods(instAll);
+                    for (int i = 0; i < shadowMethods.Length; i++)
+                    {
+                        if (shadowMethods[i].Name == "PrepareQueries" && shadowMethods[i].GetParameters().Length == 1)
+                        {
+                            prepareQueries = shadowMethods[i];
+                            break;
+                        }
+                    }
+
                     TryPatch(
                         harmony,
-                        prepareSpotlights,
-                        prefix: self.GetMethod(nameof(PrepareSpotlightsPrefix), statNonPub),
+                        prepareQueries,
+                        prefix: null,
                         postfix: null,
-                        transpiler: null,
-                        label: "MyShadows.PrepareSpotlights");
+                        transpiler: self.GetMethod(nameof(PrepareQueriesTranspiler), statNonPub),
+                        label: "MyShadows.PrepareQueries->PrepareSpotlights");
                 }
                 else
                 {
@@ -303,6 +319,8 @@ namespace Revale.Weather
                 Interlocked.Exchange(ref _pendingShadowReset, 1);
                 Interlocked.Exchange(ref _pendingCullReset, 1);
                 _renderSpotTranspilerMatched = false;
+                _prepareSpotlightsMethod = null;
+                _invokeOriginalPrepareSpotlights = null;
                 IsInstalled = false;
                 _log = null;
             }
@@ -598,6 +616,75 @@ namespace Revale.Weather
             _renderSpotTranspilerMatched = true;
             Log("[LightOpticsRenderHooks] RenderSpotlightsTranspiler: patched spotlight draw cap at IL index " + matchIdx + " -> GetEffectiveMaxVisibleSpotlights().");
             return list;
+        }
+
+        private static IEnumerable<CodeInstruction> PrepareQueriesTranspiler(IEnumerable<CodeInstruction> instructions)
+        {
+            var list = new List<CodeInstruction>(instructions);
+            MethodInfo prepareSpotlights = _prepareSpotlightsMethod;
+            MethodInfo trampoline = typeof(LightOpticsRenderHooks).GetMethod(
+                nameof(PrepareSpotlightsTrampoline),
+                BindingFlags.Static | BindingFlags.Public);
+
+            if (prepareSpotlights == null || trampoline == null)
+            {
+                Log("[LightOpticsRenderHooks] PrepareQueriesTranspiler: target or trampoline missing; leaving vanilla IL intact.");
+                return list;
+            }
+
+            int matchIdx = -1;
+            int matchCount = 0;
+            MethodInfo matchedCall = null;
+            for (int i = 0; i < list.Count; i++)
+            {
+                CodeInstruction ci = list[i];
+                if ((ci.opcode == OpCodes.Call || ci.opcode == OpCodes.Callvirt) && ci.operand is MethodInfo mi)
+                {
+                    bool isOriginal = mi == prepareSpotlights;
+                    bool isPriorTrampoline = mi != trampoline && mi.IsStatic && mi.Name == "PrepareSpotlightsTrampoline"
+                        && mi.ReturnType == typeof(void) && mi.GetParameters().Length == 1;
+                    if (isOriginal || isPriorTrampoline)
+                    {
+                        matchIdx = i;
+                        matchedCall = mi;
+                        matchCount++;
+                    }
+                }
+            }
+
+            if (matchCount != 1 || matchIdx < 0 || matchedCall == null)
+            {
+                Log("[LightOpticsRenderHooks] PrepareQueriesTranspiler: expected 1 PrepareSpotlights call, found " + matchCount + "; leaving vanilla IL intact.");
+                return list;
+            }
+
+            try
+            {
+                ParameterExpression pShadows = Expression.Parameter(typeof(object), "shadows");
+                Expression callExpr = matchedCall.IsStatic
+                    ? Expression.Call(matchedCall, Expression.Convert(pShadows, matchedCall.GetParameters()[0].ParameterType))
+                    : Expression.Call(Expression.Convert(pShadows, matchedCall.DeclaringType), matchedCall);
+                _invokeOriginalPrepareSpotlights = Expression.Lambda<Action<object>>(callExpr, pShadows).Compile();
+            }
+            catch (Exception ex)
+            {
+                Log("[LightOpticsRenderHooks] PrepareQueriesTranspiler: delegate compile failed: " + ex.Message);
+                return list;
+            }
+
+            list[matchIdx].opcode = OpCodes.Call;
+            list[matchIdx].operand = trampoline;
+            return list;
+        }
+
+        public static void PrepareSpotlightsTrampoline(object shadowsInstance)
+        {
+            if (PrepareSpotlightsPrefix(shadowsInstance))
+            {
+                Action<object> orig = _invokeOriginalPrepareSpotlights;
+                if (orig != null)
+                    orig(shadowsInstance);
+            }
         }
 
         private static bool PrepareSpotlightsPrefix(object __instance)

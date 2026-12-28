@@ -30,6 +30,6 @@ Features:
 Local files under &lt;UserDataPath&gt;\RevWeather\ (respecting -appdata): RevWeather.cfg, RevWeather.log, ForecastSchedule.xml, Forecasts\, and ShaderCache\.
 
 Chat commands: /rw (status), /rw help.</Description>
-  <Runtimes>CLR</Runtimes>
+  <Runtimes>CLR;CoreCLR</Runtimes>
   <Platforms>Windows;Proton</Platforms>
 </PluginData>
